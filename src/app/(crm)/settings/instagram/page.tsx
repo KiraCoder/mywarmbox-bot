@@ -13,11 +13,12 @@ export default async function InstagramPage() {
     igDiagnose(),
     db().from("settings").select("value").eq("key", "ig_last_webhook").maybeSingle(),
     db().from("messages").select("created_at, conversations!inner(channel)").eq("role", "customer").eq("conversations.channel", "instagram").order("id", { ascending: false }).limit(1).maybeSingle(),
-    db().from("settings").select("key,value").in("key", ["ig_polling", "ig_last_poll"]),
+    db().from("settings").select("key,value").in("key", ["ig_polling", "ig_last_poll", "ig_api_usage"]),
   ]);
   const pollMap = new Map((pollRows.data ?? []).map((r) => [r.key as string, r.value]));
   const pollingOn = pollMap.get("ig_polling") === true;
   const lastPoll = pollMap.get("ig_last_poll") as { at: string; ok: boolean; found?: number; error?: string } | undefined;
+  const usage = pollMap.get("ig_api_usage") as { pct: number; at: string } | undefined;
   const hook = last.data?.value as { at: string; status: string } | undefined;
 
   return (
@@ -46,6 +47,8 @@ export default async function InstagramPage() {
           <p className="text-[13px] text-text-2">У новых приложений Meta сообщения иногда не приходят через вебхук. Тогда бот сам проверяет директ каждые ~20 секунд и отвечает на новые сообщения.</p>
           <div>Статус: <b className={pollingOn ? "text-good" : "text-text-2"}>{pollingOn ? "включено" : "выключено"}</b></div>
           <div>Последняя проверка: {lastPoll ? <b className={lastPoll.ok ? "" : "text-bad"}>{formatDateTimeRu(lastPoll.at)} · {lastPoll.ok ? `новых сообщений: ${lastPoll.found ?? 0}` : `ошибка: ${lastPoll.error}`}</b> : <b>ещё не было</b>}</div>
+          <div>Лимит Meta использован: {usage ? <b className={usage.pct > 85 ? "text-bad" : usage.pct > 60 ? "text-warn" : "text-good"}>{usage.pct}%</b> : <b>нет данных</b>}{usage && <span className="text-text-2"> · {formatDateTimeRu(usage.at)}</span>}</div>
+          <p className="text-[12px] text-text-2">Активный чат — проверка каждые 30 с, тишина — 90 с; при 60%+ лимита — 2 мин, при 85%+ — 5 мин.</p>
           <PollingToggle on={pollingOn} />
         </div>
       </Section>

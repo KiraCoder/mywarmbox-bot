@@ -131,3 +131,16 @@ describe("webhook parsing", () => {
     expect(ev[1]).toMatchObject({ kind: "echo", from: "996555", id: "w2" });
   });
 });
+
+describe("Meta usage headers", () => {
+  it("takes the highest percentage from app and business headers", async () => {
+    const { parseUsagePct } = await import("@/lib/channels/meta");
+    const h: Record<string, string> = {
+      "x-app-usage": JSON.stringify({ call_count: 12, total_cputime: 3, total_time: 5 }),
+      "x-business-use-case-usage": JSON.stringify({ "123": [{ type: "instagram", call_count: 64, total_cputime: 2, total_time: 4 }] }),
+    };
+    expect(parseUsagePct((n) => h[n] ?? null)).toBe(64);
+    expect(parseUsagePct(() => null)).toBeNull();
+    expect(parseUsagePct((n) => (n === "x-app-usage" ? "not json" : null))).toBeNull();
+  });
+});

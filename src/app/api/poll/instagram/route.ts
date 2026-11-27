@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { db } from "@/lib/db";
 import { igPollConversations, isRateLimit } from "@/lib/channels/instagram";
+import { takeUsagePeak } from "@/lib/channels/meta";
 import { handleInbound, handleOwnerEcho } from "@/lib/bot/pipeline";
 import { cronAuthorized } from "@/lib/webhook";
 
@@ -17,11 +18,20 @@ const BACKOFF_MS = 15 * 60_000;
 export async function POST(req: Request) {
   if (!cronAuthorized(req)) return new Response("Unauthorized", { status: 401 });
   const { data } = await db().from("settings").select("key,value")
-    .in("key", ["ig_polling", "ig_poll_since", "ig_poll_seen", "ig_poll_backoff_until"]);
+    .in("key", ["ig_polling", "ig_poll_since", "ig_poll_seen", "ig_poll_backoff_until", "ig_last_poll", "ig_api_usage"]);
   const map = new Map((data ?? []).map((r) => [r.key as string, r.value]));
   if (map.get("ig_polling") !== true) return Response.json({ skipped: "polling off" });
   const backoff = map.get("ig_poll_backoff_until") as string | undefined;
   if (backoff && Date.parse(backoff) > Date.now()) return Response.json({ skipped: "rate limit backoff", until: backoff });
+
+  // Adaptive pace: fast while someone is chatting, slower when quiet or when Meta's usage meter is high.
+  const gap = await minGapSeconds(
+    map.get("ig_api_usage") as { pct: number; at: string } | undefined,
+  );
+  const lastPoll = map.get("ig_last_poll") as { at: string } | undefined;
+  if (lastPoll && Date.now() - Date.parse(lastPoll.at) < gap * 1000 - 3000) {
+    return Response.json({ skipped: "throttled", gap });
+  }
 
   // First run: start from "now" so old conversations are never answered.
   const since = (map.get("ig_poll_since") as string | undefined) ?? new Date().toISOString();
@@ -46,6 +56,8 @@ export async function POST(req: Request) {
       }
       await Promise.allSettled(jobs);
       await save("ig_last_poll", { at: new Date().toISOString(), found: messages.length, ok: true });
+      const pct = takeUsagePeak();
+      if (pct != null) await save("ig_api_usage", { pct, at: new Date().toISOString() });
     } catch (e) {
       console.error("[ig poll]", e);
       const limited = isRateLimit(e);
@@ -57,6 +69,22 @@ export async function POST(req: Request) {
     }
   });
   return Response.json({ ok: true });
+}
+
+/**
+ * Seconds to wait between inbox checks:
+ *  Meta usage > 85% → 300 s, > 60% → 120 s; otherwise 30 s if a customer wrote in the
+ *  last 10 minutes (the cron runs every 30 s), else 90 s.
+ */
+async function minGapSeconds(usage: { pct: number; at: string } | undefined): Promise<number> {
+  const fresh = usage && Date.now() - Date.parse(usage.at) < 15 * 60_000;
+  const pct = fresh ? usage.pct : 0;
+  if (pct > 85) return 300;
+  if (pct > 60) return 120;
+  const { data } = await db().from("conversations").select("last_customer_message_at")
+    .eq("channel", "instagram").order("last_customer_message_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
+  const last = data?.last_customer_message_at ? Date.parse(data.last_customer_message_at) : 0;
+  return Date.now() - last < 10 * 60_000 ? 0 : 90;
 }
 
 async function save(key: string, value: unknown) {
