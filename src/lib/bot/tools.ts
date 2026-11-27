@@ -14,7 +14,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_catalog",
     description:
-      "Get the current list of gift boxes from the shop's CRM: id, name (always use it as written, in Russian), what's inside, price in som, stock status and whether a photo exists. Call this before stating any price, contents or availability.",
+      "Get the current list of gift boxes from the shop's CRM: id, name and what's inside (always write box and item names exactly as given, in Russian, even in Kyrgyz chats), price in som, stock status and whether a photo exists. Call this before stating any price, contents or availability.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
   {

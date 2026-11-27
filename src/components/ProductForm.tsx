@@ -22,7 +22,7 @@ export function ProductForm({ product }: { product: Product | null }) {
       <input type="hidden" name="photo_url" value={product?.photo_url ?? ""} />
       <div className="card space-y-3">
         <label className="block"><span className="label">Название (бот всегда пишет его по-русски)</span><input name="name" required defaultValue={product?.name} className="field" /></label>
-        <label className="block"><span className="label">Что внутри — бот рассказывает клиентам (на кыргызском переведёт сам)</span><textarea name="description" rows={3} defaultValue={product?.description ?? ""} className="field" /></label>
+        <label className="block"><span className="label">Что внутри (например: носки, шапка, шарф, открытка) — бот всегда пишет эти слова по-русски</span><textarea name="description" rows={3} defaultValue={product?.description ?? ""} className="field" /></label>
         <label className="block"><span className="label">Фото</span>
           {product?.photo_url && <img src={product.photo_url} alt="" className="mb-2 h-28 w-28 rounded-xl object-cover" />}
           <input name="photo" type="file" accept="image/*" className="block w-full text-[14px] text-text-2 file:mr-3 file:rounded-lg file:border-0 file:bg-surface-2 file:px-3 file:py-2 file:text-text" />
