@@ -70,7 +70,8 @@ export async function handleInbound(inb: Inbound): Promise<void> {
     last_customer_message_at: new Date().toISOString(),
     last_message_preview: (inb.text || "📷 фото").slice(0, 140),
     customer_message_count: conv.customer_message_count + 1,
-    ...(lang ? { language: lang } : {}),
+    // Switch to Russian only on a clearly Russian message (3+ words); short replies keep the chat's language.
+    ...(lang === "ky" || (lang === "ru" && inb.text.trim().split(/\s+/).length >= 3) ? { language: lang } : {}),
   }).eq("id", conv.id);
 
   if (settings.bot_mode === "off") {

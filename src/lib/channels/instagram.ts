@@ -56,6 +56,12 @@ export async function unifiedContext(force = false): Promise<UnifiedContext> {
   const saved = await db().from("settings").select("key,value").in("key", ["ig_page_id", "ig_account_id"]);
   const savedMap = new Map((saved.data ?? []).map((r) => [r.key as string, String(r.value)]));
   const ctx: UnifiedContext = { pageId: savedMap.get("ig_page_id") ?? null, pageToken: null, igId: savedMap.get("ig_account_id") ?? null, igUsername: null };
+  // Save API calls (Meta rate limits): with a known Instagram ID and no Page configured,
+  // only look for Pages when explicitly asked (diagnostics screen).
+  if (!force && ctx.igId && !ctx.pageId) {
+    ctxCache = { value: ctx, at: Date.now() };
+    return ctx;
+  }
 
   try {
     const r = await metaFetch(`${fbBase()}/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=50`, t);
@@ -306,32 +312,35 @@ export interface PolledMessage {
   createdAt: string;
 }
 
-export async function igPollConversations(sinceIso: string): Promise<{ messages: PolledMessage[]; newestIso: string | null }> {
+export async function igPollConversations(
+  sinceIso: string,
+  seen: Record<string, string>,
+): Promise<{ messages: PolledMessage[]; seen: Record<string, string> }> {
   const t = await token();
   const isIgLogin = modeOf(t) === "instagram_login";
   const base = isIgLogin ? igBase() : fbBase();
-  const igId = isIgLogin ? "me" : (await unifiedContext()).igId;
+  const ctx = isIgLogin ? null : await unifiedContext();
+  const igId = isIgLogin ? "me" : ctx?.igId;
   if (!igId) throw new Error("Instagram account ID is unknown (save it on the diagnostics screen)");
 
-  const list = await metaFetch(
-    `${base}/${igId}/conversations?platform=instagram&fields=id,updated_time,participants&limit=20`, t,
-  );
+  // 1 call: the 20 most recently updated conversations.
+  const list = await metaFetch(`${base}/${igId}/conversations?platform=instagram&fields=id,updated_time&limit=20`, t);
   const since = Date.parse(sinceIso);
   const out: PolledMessage[] = [];
-  let newest: number | null = null;
+  const nextSeen: Record<string, string> = { ...seen };
 
   for (const conv of list.data ?? []) {
-    const updated = Date.parse(conv.updated_time ?? "");
-    if (!(updated > since)) continue;
-    const r = await metaFetch(
-      `${base}/${conv.id}?fields=messages.limit(10){id,created_time,from,to,message,attachments}`, t,
-    );
+    const updatedIso = String(conv.updated_time ?? "");
+    const updated = Date.parse(updatedIso);
+    const lastSeen = seen[conv.id] ? Date.parse(seen[conv.id]) : since;
+    if (!(updated > lastSeen)) continue;           // nothing new in this chat → no extra call
+    nextSeen[conv.id] = updatedIso;
+    const r = await metaFetch(`${base}/${conv.id}?fields=messages.limit(10){id,created_time,from,to,message,attachments}`, t);
     for (const m of r.messages?.data ?? []) {
       const created = Date.parse(m.created_time ?? "");
-      if (!(created > since)) continue;
-      newest = Math.max(newest ?? 0, created);
+      if (!(created > lastSeen)) continue;
       const fromId = String(m.from?.id ?? "");
-      const fromShop = fromId === String(igId) || (m.from?.username && m.from.username === (await unifiedContext()).igUsername);
+      const fromShop = fromId === String(igId) || Boolean(ctx?.igUsername && m.from?.username === ctx.igUsername);
       const other = fromShop ? m.to?.data?.[0] : m.from;
       const images = (m.attachments?.data ?? [])
         .map((a: any) => a.image_data?.url ?? a.image_data?.preview_url)
@@ -347,6 +356,15 @@ export async function igPollConversations(sinceIso: string): Promise<{ messages:
       });
     }
   }
+  // Keep the map small: only chats from the latest list.
+  const keep = new Set((list.data ?? []).map((c: any) => c.id));
+  for (const k of Object.keys(nextSeen)) if (!keep.has(k)) delete nextSeen[k];
+
   out.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  return { messages: out.filter((m) => m.customerId), newestIso: newest ? new Date(newest).toISOString() : null };
+  return { messages: out.filter((m) => m.customerId), seen: nextSeen };
+}
+
+/** Meta rate-limit errors: (#4) app limit, (#17) user limit, (#32) page limit, (#613) calls limit, (#80002) IG limit. */
+export function isRateLimit(e: unknown): boolean {
+  return e instanceof MetaApiError && [4, 17, 32, 613, 80002].includes(e.code ?? -1);
 }
