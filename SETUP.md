@@ -53,8 +53,9 @@ What this system does:
    - `ANTHROPIC_API_KEY`
    - `META_VERIFY_TOKEN`: make up any word, e.g. `warmbox-2026`
    - The Instagram and WhatsApp values come from step 4; add them then and **redeploy**.
-4. Deploy. Open the site, log in, and fill in **Ещё → Настройки бота** (delivery fees, payment,
-   the owner's personal WhatsApp number) and add the boxes in **Товары**.
+4. Deploy. Open the site, log in, and fill in **Ещё → Настройки бота** (delivery price ranges,
+   where you pay for packaging, payment methods, the owner's personal WhatsApp number) and add
+   the boxes in **Товары**.
 
 The daily/weekly summaries and the Instagram token refresh run automatically (`vercel.json`).
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { detectLanguage } from "@/lib/bot/language";
 import { classifyCity, deliveryQuote } from "@/lib/bot/tools";
 import { sanitize, trimHistory } from "@/lib/bot/agent";
-import { DEFAULT_SETTINGS } from "@/lib/settings";
+import { DEFAULT_SETTINGS, packagingPaid } from "@/lib/settings";
 import { splitMessage } from "@/lib/channels/meta";
 import { parseInstagramWebhook } from "@/lib/channels/instagram";
 import { parseWhatsAppWebhook } from "@/lib/channels/whatsapp";
@@ -27,11 +27,18 @@ describe("delivery", () => {
     expect(classifyCity("Каракол")).toBe("region");
     expect(classifyCity("Кошой")).toBe("region"); // contains "ош" inside a word
   });
-  it("quotes fees and free delivery", () => {
-    const s = { ...DEFAULT_SETTINGS, bishkek_fee: 250, region_fee: 350, free_delivery_from: 5000 };
-    expect(deliveryQuote(s, "Бишкек", 2000)).toMatchObject({ method: "yandex", customer_pays: 250, shop_pays: 0 });
-    expect(deliveryQuote(s, "Бишкек", 6000)).toMatchObject({ customer_pays: 0, shop_pays: 250, free_delivery_applied: true });
-    expect(deliveryQuote(s, "Талас")).toMatchObject({ method: "courier", customer_pays: 350 });
+  it("quotes price ranges, not fixed fees", () => {
+    const s = { ...DEFAULT_SETTINGS, city_fee_min: 150, city_fee_max: 500, region_fee_min: 350, region_fee_max: 400 };
+    expect(deliveryQuote(s, "Бишкек")).toMatchObject({ method: "yandex", price_range_som: [150, 500] });
+    expect(deliveryQuote(s, "Ош")).toMatchObject({ method: "yandex", price_range_som: [150, 500] });
+    expect(deliveryQuote(s, "Талас")).toMatchObject({ method: "courier", price_range_som: [350, 400] });
+  });
+  it("charges packaging only where the shop pays for it", () => {
+    const s = { ...DEFAULT_SETTINGS };
+    expect(packagingPaid(s, "bishkek")).toBe(true);
+    expect(packagingPaid(s, "osh")).toBe(false);
+    expect(packagingPaid(s, "region")).toBe(true);
+    expect(packagingPaid(s, "pickup")).toBe(true);
   });
 });
 

@@ -5,7 +5,7 @@ import { env } from "../env";
 import { listProducts } from "../data";
 import { som } from "../money";
 import { notifyOwner } from "../notify";
-import type { Settings } from "../settings";
+import { packagingPaid, type Settings } from "../settings";
 import type { Conversation, Order } from "../types";
 
 export type Tool = Anthropic.Beta.BetaTool;
@@ -14,18 +14,17 @@ export const TOOLS: Tool[] = [
   {
     name: "get_catalog",
     description:
-      "Get the current list of gift boxes from the shop's CRM: id, names (Russian/Kyrgyz), what's inside, price in som, stock status and whether a photo exists. Call this before stating any price, contents or availability.",
+      "Get the current list of gift boxes from the shop's CRM: id, name (always use it as written, in Russian), what's inside, price in som, stock status and whether a photo exists. Call this before stating any price, contents or availability.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "get_delivery_quote",
     description:
-      "Get delivery method, fee and timing for a city or village in Kyrgyzstan. Bishkek and Osh use Yandex Delivery; other places use an express courier (1–2 days).",
+      "Get delivery method, typical price range and timing for a city or village in Kyrgyzstan. Bishkek and Osh use Yandex Delivery (price by distance); other places use an express courier (1–2 days). Prices are ranges, never exact.",
     input_schema: {
       type: "object",
       properties: {
         city: { type: "string", description: "City or village name as the customer wrote it, e.g. 'Бишкек', 'Ош', 'Каракол', 'Токмок'." },
-        items_total: { type: "number", description: "Sum of box prices in som, if known (for the free-delivery rule)." },
       },
       required: ["city"],
       additionalProperties: false,
@@ -113,21 +112,20 @@ export function classifyCity(city: string): "bishkek" | "osh" | "region" {
   return "region";
 }
 
-export function deliveryQuote(s: Settings, city: string, itemsTotal?: number) {
+export function deliveryQuote(s: Settings, city: string) {
   const region = classifyCity(city);
-  const fee = region === "bishkek" ? s.bishkek_fee : region === "osh" ? s.osh_fee : s.region_fee;
-  const free = s.free_delivery_from > 0 && (itemsTotal ?? 0) >= s.free_delivery_from;
+  const inCity = region !== "region";
   return {
     region,
-    method: region === "region" ? "courier" : "yandex",
-    method_name: region === "region" ? s.region_courier_name : "Яндекс Доставка",
-    customer_pays: free ? 0 : fee,
-    shop_pays: free ? fee : 0,
-    timing:
-      region === "region"
-        ? s.region_delivery_days
-        : `в тот же день при заказе до ${s.same_day_cutoff}, иначе на следующий день`,
-    free_delivery_applied: free,
+    method: inCity ? "yandex" : "courier",
+    method_name: inCity ? "Яндекс Доставка" : s.region_courier_name,
+    price_range_som: inCity ? [s.city_fee_min, s.city_fee_max] : [s.region_fee_min, s.region_fee_max],
+    price_note: inCity
+      ? "Yandex calculates the price in real time by distance; the exact amount is known when the courier is ordered."
+      : "The price depends on the exact destination; the manager confirms it.",
+    timing: inCity
+      ? `в тот же день при заказе до ${s.same_day_cutoff}, иначе на следующий день`
+      : s.region_delivery_days,
   } as const;
 }
 
@@ -141,9 +139,7 @@ export async function runTool(name: string, input: any, ctx: ToolContext): Promi
         products.map((p) => ({
           id: p.id,
           name: p.name,
-          name_ky: p.name_ky || undefined,
           contents: p.description || undefined,
-          contents_ky: p.description_ky || undefined,
           price_som: p.price,
           in_stock: p.stock > 0,
           few_left: p.stock > 0 && p.stock <= 3 ? p.stock : undefined,
@@ -153,7 +149,7 @@ export async function runTool(name: string, input: any, ctx: ToolContext): Promi
     }
 
     case "get_delivery_quote":
-      return JSON.stringify(deliveryQuote(ctx.settings, String(input.city ?? ""), Number(input.items_total) || undefined));
+      return JSON.stringify(deliveryQuote(ctx.settings, String(input.city ?? "")));
 
     case "send_product_photo": {
       const { data } = await db().from("products").select("photo_url,name").eq("id", input.product_id).maybeSingle();
@@ -187,9 +183,7 @@ async function createOrderTool(input: any, ctx: ToolContext): Promise<string> {
     return "Orders are handled by a manager right now (consult mode). Do not create the order: call handoff_to_owner with reason order_to_confirm and the full summary.";
   }
   const products = await listProducts();
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const itemsTotal = (input.items ?? []).reduce((sum: number, it: any) => sum + (byId.get(it.product_id)?.price ?? 0) * Number(it.qty), 0);
-  const q = deliveryQuote(s, String(input.city), itemsTotal);
+  const q = deliveryQuote(s, String(input.city));
   const c = ctx.conversation;
 
   const { data, error } = await db().rpc("create_order", {
@@ -205,8 +199,10 @@ async function createOrderTool(input: any, ctx: ToolContext): Promise<string> {
       delivery_method: q.method,
       delivery_date: input.delivery_date ?? null,
       gift_note: input.gift_note ?? null,
-      delivery_fee: q.customer_pays,
-      delivery_cost: q.shop_pays,
+      // Delivery price isn't known yet (Yandex calculates it); the owner can enter it on the order later.
+      delivery_fee: 0,
+      delivery_cost: 0,
+      charge_packaging: packagingPaid(s, q.region),
       discount: 0,
       source: c.order_count > 0 ? "repeat" : input.source ?? "unknown",
       created_by: "bot",
@@ -232,10 +228,9 @@ async function createOrderTool(input: any, ctx: ToolContext): Promise<string> {
   return JSON.stringify({
     created: true,
     order_number: order.id,
-    items_total_som: Number(order.items_total),
-    delivery_fee_som: Number(order.delivery_fee),
-    total_som: Number(order.total),
-    next_step: "Tell the customer the order number and total, and that a manager will message shortly with payment details and to confirm delivery time.",
+    boxes_total_som: Number(order.items_total),
+    delivery: `not included: ${q.method_name}, usually ${q.price_range_som[0]}–${q.price_range_som[1]} som, confirmed by the manager`,
+    next_step: "Tell the customer the order number and the sum for the boxes, and that a manager will message shortly with payment details, the exact delivery price and the delivery time.",
   });
 }
 
@@ -260,7 +255,7 @@ function orderAlert(o: Order, input: any, c: Conversation, products: { id: strin
     who(c),
     "",
     items,
-    `Сумма: ${som(Number(o.items_total))} + доставка ${som(Number(o.delivery_fee))} = ${som(Number(o.total))}`,
+    `Сумма за боксы: ${som(Number(o.items_total))} (доставка отдельно — уточните у ${o.region_type === "region" ? "курьера" : "Яндекса"})`,
     `Получатель: ${input.customer_name}, ${input.phone}`,
     `Адрес: ${input.city}, ${input.address}`,
     input.delivery_date ? `Когда: ${input.delivery_date}` : "",

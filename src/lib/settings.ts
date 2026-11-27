@@ -20,15 +20,19 @@ export interface Settings {
   payment_methods: string;
   working_hours: string;
   pickup_address: string;
-  // Delivery
-  bishkek_fee: number;
-  osh_fee: number;
-  region_fee: number;
-  free_delivery_from: number; // 0 = never free
+  // Delivery: Yandex charges by distance inside cities, so we quote ranges, not fixed fees.
+  city_fee_min: number;       // Bishkek / Osh by Yandex
+  city_fee_max: number;
+  region_fee_min: number;     // other regions by courier
+  region_fee_max: number;
   same_day_cutoff: string;    // e.g. "16:00"
   region_courier_name: string;
   region_delivery_days: string;
   delivery_notes: string;
+  // Packaging cost is only paid in some cities (e.g. Osh boxes are packed in-house)
+  packaging_paid_bishkek: boolean;
+  packaging_paid_osh: boolean;
+  packaging_paid_region: boolean;
   // Owner
   owner_whatsapp: string;          // digits only, e.g. 996555123456
   notify_new_orders: boolean;
@@ -50,14 +54,17 @@ export const DEFAULT_SETTINGS: Settings = {
   payment_methods: "Mbank, Optima, О!Деньги или перевод по номеру — реквизиты отправит менеджер после подтверждения заказа.",
   working_hours: "Ежедневно 10:00–21:00",
   pickup_address: "",
-  bishkek_fee: 250,
-  osh_fee: 250,
-  region_fee: 350,
-  free_delivery_from: 0,
+  city_fee_min: 150,
+  city_fee_max: 500,
+  region_fee_min: 350,
+  region_fee_max: 400,
   same_day_cutoff: "17:00",
   region_courier_name: "экспресс-курьер",
   region_delivery_days: "1–2 дня",
   delivery_notes: "",
+  packaging_paid_bishkek: true,
+  packaging_paid_osh: false,
+  packaging_paid_region: true,
   owner_whatsapp: "",
   notify_new_orders: true,
   notify_handoffs: true,
@@ -80,4 +87,11 @@ export async function saveSettings(patch: Partial<Settings>): Promise<void> {
     .filter(([k]) => k in DEFAULT_SETTINGS)
     .map(([key, value]) => ({ key, value, updated_at: new Date().toISOString() }));
   if (rows.length) must(await db().from("settings").upsert(rows));
+}
+
+/** Whether the box's packaging cost applies to an order going to this region. */
+export function packagingPaid(s: Settings, region: "bishkek" | "osh" | "region" | "pickup"): boolean {
+  if (region === "osh") return s.packaging_paid_osh;
+  if (region === "region") return s.packaging_paid_region;
+  return s.packaging_paid_bishkek; // Bishkek and pickup
 }

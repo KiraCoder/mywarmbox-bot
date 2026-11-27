@@ -8,7 +8,7 @@ import { db, must } from "@/lib/db";
 import { saveSettings, DEFAULT_SETTINGS, type Settings } from "@/lib/settings";
 import type { OrderStatus } from "@/lib/types";
 import { classifyCity, deliveryQuote } from "@/lib/bot/tools";
-import { getSettings } from "@/lib/settings";
+import { getSettings, packagingPaid } from "@/lib/settings";
 import { SESSION_COOKIE } from "@/lib/auth";
 
 const str = (f: FormData, k: string) => (f.get(k) as string | null)?.trim() || null;
@@ -44,7 +44,8 @@ export async function createManualOrder(f: FormData) {
   const s = await getSettings();
   const pickup = f.get("pickup") === "on";
   const q = deliveryQuote(s, city);
-  const fee = f.get("delivery_fee") !== null && String(f.get("delivery_fee")) !== "" ? numf(f, "delivery_fee") : pickup ? 0 : q.customer_pays;
+  const fee = numf(f, "delivery_fee"); // real courier price, if known; can be filled in later
+  const region = pickup ? "pickup" : classifyCity(city);
   const { data, error } = await db().rpc("create_order", {
     p: {
       channel: str(f, "channel") ?? "manual",
@@ -52,13 +53,14 @@ export async function createManualOrder(f: FormData) {
       customer_name: str(f, "customer_name"),
       phone: str(f, "phone"),
       city,
-      region_type: pickup ? "pickup" : classifyCity(city),
+      region_type: region,
       address: str(f, "address"),
       delivery_method: pickup ? "pickup" : q.method,
       delivery_date: str(f, "delivery_date"),
       gift_note: str(f, "gift_note"),
       delivery_fee: fee,
       delivery_cost: numf(f, "delivery_cost"),
+      charge_packaging: packagingPaid(s, region),
       discount: numf(f, "discount"),
       source: str(f, "source") ?? "unknown",
       created_by: "owner",
@@ -89,9 +91,7 @@ export async function saveProduct(id: string | null, f: FormData) {
 
   const row = {
     name: str(f, "name") ?? "Без названия",
-    name_ky: str(f, "name_ky"),
     description: str(f, "description"),
-    description_ky: str(f, "description_ky"),
     price: numf(f, "price"),
     cost_price: numf(f, "cost_price"),
     packaging_cost: numf(f, "packaging_cost"),

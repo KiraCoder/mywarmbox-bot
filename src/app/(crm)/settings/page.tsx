@@ -58,14 +58,24 @@ export default async function SettingsPage() {
 
         <Section title="Доставка">
           <div className="card grid grid-cols-2 gap-3">
-            <I s={s} name="bishkek_fee" type="number" label="Бишкек (Яндекс), сом" />
-            <I s={s} name="osh_fee" type="number" label="Ош (Яндекс), сом" />
-            <I s={s} name="region_fee" type="number" label="Регионы, сом" />
-            <I s={s} name="free_delivery_from" type="number" label="Бесплатно от, сом (0 — нет)" />
+            <p className="col-span-2 text-[13px] text-text-2">Яндекс считает цену по расстоянию, поэтому бот называет клиенту диапазон, а точную сумму вы уточняете при отправке.</p>
+            <I s={s} name="city_fee_min" type="number" label="Бишкек/Ош (Яндекс) от, сом" />
+            <I s={s} name="city_fee_max" type="number" label="Бишкек/Ош (Яндекс) до, сом" />
+            <I s={s} name="region_fee_min" type="number" label="Регионы от, сом" />
+            <I s={s} name="region_fee_max" type="number" label="Регионы до, сом" />
             <I s={s} name="same_day_cutoff" label="В тот же день, если заказ до" />
             <I s={s} name="region_delivery_days" label="Срок по регионам" />
             <div className="col-span-2"><I s={s} name="region_courier_name" label="Служба доставки по регионам" /></div>
             <div className="col-span-2"><T s={s} name="delivery_notes" label="Доп. информация о доставке" /></div>
+          </div>
+        </Section>
+
+        <Section title="Упаковка">
+          <div className="card">
+            <p className="mb-2 text-[13px] text-text-2">Где мы платим за упаковку? Если не отмечено — упаковываем сами, и стоимость упаковки бокса не входит в себестоимость заказа.</p>
+            <C s={s} name="packaging_paid_bishkek" label="Бишкек (и самовывоз)" />
+            <C s={s} name="packaging_paid_osh" label="Ош" />
+            <C s={s} name="packaging_paid_region" label="Регионы" />
           </div>
         </Section>
 

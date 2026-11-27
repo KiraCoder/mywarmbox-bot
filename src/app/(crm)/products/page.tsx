@@ -28,8 +28,9 @@ export default async function ProductsPage() {
                   {p.photo_url ? <img src={p.photo_url} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" /> : <div className="h-14 w-14 shrink-0 rounded-xl bg-surface-2" />}
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{p.name}{!p.active && " · скрыт"}</div>
-                    <div className="tabnum text-[13px] text-text-2">цена {som(u.price)} · себест. {som(u.unitCost)}</div>
+                    <div className="tabnum text-[13px] text-text-2">цена {som(u.price)} · себест. {som(u.unitCost)}{p.packaging_cost > 0 ? ` (упак. ${som(p.packaging_cost)})` : ""}</div>
                     <div className={`tabnum text-[13px] font-semibold ${u.unitProfit < 0 ? "text-bad" : "text-good"}`}>прибыль {som(u.unitProfit)} · маржа {pct(u.margin)}</div>
+                    {p.packaging_cost > 0 && <div className="tabnum text-[12px] text-text-2">без упаковки (Ош): {som(u.price - p.cost_price)}</div>}
                   </div>
                 </Link>
                 <div className="mt-3 flex items-center justify-between border-t border-border pt-3">

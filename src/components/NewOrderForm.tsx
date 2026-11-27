@@ -55,7 +55,7 @@ export function NewOrderForm({ products }: { products: P[] }) {
         <label><span className="label">Источник</span>
           <select name="source" className="field" defaultValue="unknown">{Object.entries(SOURCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         </label>
-        <label><span className="label">Доставка (клиент)</span><input name="delivery_fee" inputMode="decimal" className="field" placeholder="авто" /></label>
+        <label><span className="label">Доставка (клиент)</span><input name="delivery_fee" inputMode="decimal" className="field" placeholder="0 — уточнить позже" /></label>
         <label><span className="label">Доставка (мы)</span><input name="delivery_cost" inputMode="decimal" className="field" defaultValue="0" /></label>
         <label><span className="label">Скидка</span><input name="discount" inputMode="decimal" className="field" defaultValue="0" /></label>
         <label className="col-span-2"><span className="label">Текст открытки</span><input name="gift_note" className="field" /></label>
