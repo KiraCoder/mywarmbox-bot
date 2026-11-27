@@ -6,6 +6,7 @@ import { bishkekDate } from "../time";
 import type { Conversation } from "../types";
 import { dynamicSystem, STABLE_SYSTEM } from "./prompt";
 import { runTool, TOOLS, type ToolContext } from "./tools";
+import { costUsd, type Usage } from "./pricing";
 
 type Msg = Anthropic.Beta.BetaMessageParam;
 type Block = Anthropic.Beta.BetaContentBlockParam;
@@ -25,6 +26,7 @@ export interface AgentResult {
   reply: string;
   history: Msg[];
   ctx: ToolContext["events"];
+  usage: { model: string; calls: number; costUsd: number } & Usage;
 }
 
 /**
@@ -68,6 +70,7 @@ export async function runAgent(opts: {
 
   const ctx: ToolContext = { conversation, settings, sendImage: opts.sendImage, events: { orders: [], handedOff: false } };
   const texts: string[] = [];
+  const usage: AgentResult["usage"] = { model: env.anthropicModel, calls: 0, costUsd: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const response = await anthropic().beta.messages.create({
@@ -80,6 +83,19 @@ export async function runAgent(opts: {
       tools: TOOLS,
       messages: [...history, ...turn],
     });
+
+    const u = response.usage;
+    const stepUsage: Usage = {
+      input: u.input_tokens ?? 0,
+      cacheRead: u.cache_read_input_tokens ?? 0,
+      cacheWrite: u.cache_creation_input_tokens ?? 0,
+      output: u.output_tokens ?? 0,
+    };
+    usage.calls += 1;
+    usage.model = response.model;
+    usage.input += stepUsage.input; usage.cacheRead += stepUsage.cacheRead;
+    usage.cacheWrite += stepUsage.cacheWrite; usage.output += stepUsage.output;
+    usage.costUsd += costUsd(response.model, stepUsage);
 
     if (response.stop_reason === "refusal") {
       console.warn("[agent] refusal", response.stop_details);
@@ -112,7 +128,7 @@ export async function runAgent(opts: {
       : "Извините, менеджер скоро вам ответит 🤍";
   }
 
-  return { reply, history: trimHistory([...history, ...turn.map(sanitize).filter(nonEmpty)]), ctx: ctx.events };
+  return { reply, history: trimHistory([...history, ...turn.map(sanitize).filter(nonEmpty)]), ctx: ctx.events, usage };
 }
 
 /**

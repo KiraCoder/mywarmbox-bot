@@ -8,6 +8,9 @@ import { Delta, PageHeader, Section, Stat } from "@/components/ui";
 import { DailyBars } from "@/components/charts";
 import { HBars } from "@/components/HBars";
 import { WAREHOUSE_LABEL, type Warehouse } from "@/lib/warehouse";
+import { db } from "@/lib/db";
+import { USD_TO_KGS } from "@/lib/bot/pricing";
+import { startOfBishkekDay } from "@/lib/time";
 
 const PRESETS = [
   { k: "7", label: "7 дней" }, { k: "30", label: "30 дней" }, { k: "60", label: "2 мес" }, { k: "90", label: "3 мес" }, { k: "month", label: "Этот месяц" },
@@ -23,7 +26,17 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
   const active = sp.from ? "custom" : sp.p ?? "30";
 
-  const [m, prev] = await Promise.all([loadMetrics(from, to), loadMetrics(addDays(from, -days), addDays(from, -1))]);
+  const [m, prev, runsRes] = await Promise.all([
+    loadMetrics(from, to),
+    loadMetrics(addDays(from, -days), addDays(from, -1)),
+    db().from("bot_runs").select("cost_usd, model")
+      .gte("created_at", startOfBishkekDay(from).toISOString())
+      .lt("created_at", startOfBishkekDay(addDays(to, 1)).toISOString()),
+  ]);
+  const runs = (runsRes.data ?? []) as { cost_usd: number; model: string }[];
+  const aiUsd = runs.reduce((t, r) => t + Number(r.cost_usd), 0);
+  const aiPerReply = runs.length ? aiUsd / runs.length : 0;
+  const models = [...new Set(runs.map((r) => r.model))].join(", ");
   const sub = (cur: number, p: number, invert?: boolean) => <>пред. {som(p)} · <Delta value={change(cur, p)} invert={invert} /></>;
 
   const channels = Object.entries(m.byChannel).filter(([, b]) => b.orders || b.conversations);
@@ -96,6 +109,15 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
           </div>
         )}
         <p className="mt-2 text-[12px] text-text-2">Добавляйте расходы на рекламу в «Расходах», а бот отмечает в заказе, пришёл ли клиент с рекламы.</p>
+      </Section>
+
+      <Section title="ИИ-бот (расход Claude)">
+        <div className="grid grid-cols-3 gap-2">
+          <Stat label="Ответов бота" value={String(runs.length)} />
+          <Stat label="Потрачено" value={`$${aiUsd.toFixed(2)}`} sub={`≈ ${som(aiUsd * USD_TO_KGS)}`} />
+          <Stat label="За 1 ответ" value={`$${aiPerReply.toFixed(3)}`} sub={`≈ ${som(aiPerReply * USD_TO_KGS)}`} />
+        </div>
+        {models && <p className="mt-2 text-[12px] text-text-2">Модель: {models}. Курс ≈ {USD_TO_KGS} с за $1. Точные списания — в console.anthropic.com.</p>}
       </Section>
 
       <Section title="Каналы">

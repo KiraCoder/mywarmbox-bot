@@ -5,6 +5,7 @@ import { CHANNEL, STATUS } from "@/lib/labels";
 import { formatDateTimeRu } from "@/lib/time";
 import type { Order } from "@/lib/types";
 import { Empty, PageHeader, StatusChip } from "@/components/ui";
+import { OrderActions } from "@/components/OrderActions";
 
 const FILTERS = ["active", "new", "confirmed", "shipped", "delivered", "cancelled", "all"] as const;
 const FILTER_LABEL: Record<string, string> = { active: "В работе", all: "Все", ...STATUS };
@@ -34,8 +35,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
       {orders.length === 0 ? <Empty>Заказов нет</Empty> : (
         <ul className="space-y-2">
           {orders.map((o) => (
-            <li key={o.id}>
-              <Link href={`/orders/${o.id}`} className="card block">
+            <li key={o.id} className="card">
+              <Link href={`/orders/${o.id}`} className="block">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-semibold">#{o.id} · {o.customer_handle ?? o.customer_name ?? "—"}</div>
@@ -48,6 +49,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
                 </div>
                 <div className="mt-1.5 truncate text-[13px]">{(o.order_items ?? []).map((i) => `${i.product_name} ×${i.qty}`).join(", ")}</div>
               </Link>
+              {(o.status === "new" || o.status === "confirmed") && <div className="mt-3"><OrderActions id={o.id} status={o.status} compact /></div>}
             </li>
           ))}
         </ul>

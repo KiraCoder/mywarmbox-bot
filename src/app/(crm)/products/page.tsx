@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { listProducts } from "@/lib/data";
+import { listProducts, reservedStock } from "@/lib/data";
 import { unitEconomics } from "@/lib/economics";
 import { som, pct } from "@/lib/money";
 import { Empty, PageHeader } from "@/components/ui";
@@ -8,7 +8,7 @@ import { getSettings, packagingPaid } from "@/lib/settings";
 import { WAREHOUSES, type Warehouse } from "@/lib/warehouse";
 
 export default async function ProductsPage() {
-  const products = await listProducts();
+  const [products, reserved] = await Promise.all([listProducts(), reservedStock()]);
   const settings = await getSettings();
   // Value per warehouse: packaging only counts where the shop pays for it.
   const unitCost = (p: (typeof products)[number], w: Warehouse) => p.cost_price + (packagingPaid(settings, w) ? p.packaging_cost : 0);
@@ -40,7 +40,7 @@ export default async function ProductsPage() {
                   </div>
                 </Link>
                 <div className="mt-3 space-y-2 border-t border-border pt-3">
-                  {WAREHOUSES.map((w) => <StockControl key={w} id={p.id} warehouse={w} stock={p.stock_by[w]} low={p.low_stock_threshold} />)}
+                  {WAREHOUSES.map((w) => <StockControl key={w} id={p.id} warehouse={w} stock={p.stock_by[w]} low={p.low_stock_threshold} reserved={reserved.get(p.id)?.[w] ?? 0} />)}
                 </div>
               </li>
             );

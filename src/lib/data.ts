@@ -45,6 +45,21 @@ export function normalizeProduct(p: RawProduct): Product {
   };
 }
 
+/** Boxes in orders that aren't sent yet (new / paid), per product and warehouse. */
+export async function reservedStock(): Promise<Map<string, { bishkek: number; osh: number }>> {
+  const rows = must(await db().from("order_items")
+    .select("product_id, qty, orders!inner(status, warehouse)")
+    .in("orders.status", ["new", "confirmed"])) as unknown as { product_id: string | null; qty: number; orders: { warehouse: Warehouse } }[];
+  const out = new Map<string, { bishkek: number; osh: number }>();
+  for (const r of rows) {
+    if (!r.product_id) continue;
+    const e = out.get(r.product_id) ?? { bishkek: 0, osh: 0 };
+    e[r.orders.warehouse] += Number(r.qty);
+    out.set(r.product_id, e);
+  }
+  return out;
+}
+
 export interface LowStockRow { product: Product; warehouse: Warehouse; stock: number }
 
 /** Boxes at or below their "мало" level, per warehouse. */

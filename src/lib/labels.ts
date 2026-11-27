@@ -1,5 +1,5 @@
 export const CHANNEL: Record<string, string> = { instagram: "Instagram", whatsapp: "WhatsApp", threads: "Threads", manual: "Вручную" };
-export const STATUS: Record<string, string> = { new: "Новый", confirmed: "Подтверждён", shipped: "Отправлен", delivered: "Доставлен", cancelled: "Отменён" };
+export const STATUS: Record<string, string> = { new: "Новый · резерв", confirmed: "Оплачен · резерв", shipped: "Отправлен", delivered: "Доставлен", cancelled: "Отменён" };
 export const STATUS_TONE: Record<string, string> = {
   new: "bg-accent-soft text-accent", confirmed: "bg-warn-soft text-warn", shipped: "bg-warn-soft text-warn",
   delivered: "bg-good-soft text-good", cancelled: "bg-surface-2 text-text-2",

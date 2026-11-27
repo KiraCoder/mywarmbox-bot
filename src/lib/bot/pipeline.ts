@@ -134,6 +134,14 @@ async function replyOnce(convId: string, settings: Settings, langHint: string | 
     sendImage: async (url) => { await recordSent(conv.id, null, await send.image(url)); },
   });
 
+  // Log what this reply cost (tokens × Claude price) for the analytics screen.
+  await db().from("bot_runs").insert({
+    conversation_id: conv.id, model: result.usage.model, api_calls: result.usage.calls,
+    input_tokens: result.usage.input, cache_read_tokens: result.usage.cacheRead,
+    cache_write_tokens: result.usage.cacheWrite, output_tokens: result.usage.output,
+    cost_usd: Number(result.usage.costUsd.toFixed(5)),
+  });
+
   // Mark handled before sending so a crash can't make the bot answer twice.
   await db().from("messages").update({ handled: true }).in("id", pending.map((m) => m.id));
   await db().from("conversations").update({ history: result.history }).eq("id", conv.id);

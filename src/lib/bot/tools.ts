@@ -277,7 +277,7 @@ function orderAlert(o: Order, input: any, c: Conversation, products: { id: strin
     input.gift_note ? `Открытка: ${input.gift_note}` : "",
     input.note ? `Заметка: ${input.note}` : "",
     "",
-    `Склад уже уменьшен. Отправьте клиенту реквизиты для оплаты.${link(c)}`,
+    `Боксы зарезервированы. Отправьте клиенту реквизиты, затем в CRM нажмите «✅ Отправлен» или «❌ Отменён».${link(c)}`,
     env.appUrl ? `CRM: ${env.appUrl}/orders/${o.id}` : "",
   ].filter((l) => l !== "").join("\n").replace(/\n(?=Склад)/, "\n\n");
 }
