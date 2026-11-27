@@ -8,9 +8,11 @@ import { saveInstagramIds } from "./actions";
 
 export const dynamic = "force-dynamic";
 
-export default async function InstagramPage() {
+export default async function InstagramPage({ searchParams }: { searchParams: Promise<{ check?: string }> }) {
+  // Each Meta check uses the app's hourly request limit, so it runs only on request.
+  const { check } = await searchParams;
   const [diag, last, lastMsg, pollRows] = await Promise.all([
-    igDiagnose(),
+    check ? igDiagnose() : Promise.resolve(null),
     db().from("settings").select("value").eq("key", "ig_last_webhook").maybeSingle(),
     db().from("messages").select("created_at, conversations!inner(channel)").eq("role", "customer").eq("conversations.channel", "instagram").order("id", { ascending: false }).limit(1).maybeSingle(),
     db().from("settings").select("key,value").in("key", ["ig_polling", "ig_last_poll", "ig_api_usage"]),
@@ -26,14 +28,21 @@ export default async function InstagramPage() {
       <PageHeader title="Подключение Instagram" back="/more" />
       <p className="mb-3 text-[13px] text-text-2">Проверка связи бота с Instagram прямо на сервере. Если что-то красное — отправьте скриншот этой страницы разработчику.</p>
 
-      <div className="card space-y-2 text-[14px]">
-        {diag.steps.map((s) => (
-          <div key={s.name} className="flex gap-2">
-            <span className={s.ok ? "text-good" : "text-bad"}>{s.ok ? "✓" : "✗"}</span>
-            <div className="min-w-0"><div className="font-semibold">{s.name}</div><div className="break-words text-text-2">{s.detail}</div></div>
-          </div>
-        ))}
-      </div>
+      {diag ? (
+        <div className="card space-y-2 text-[14px]">
+          {diag.steps.map((s) => (
+            <div key={s.name} className="flex gap-2">
+              <span className={s.ok ? "text-good" : "text-bad"}>{s.ok ? "✓" : "✗"}</span>
+              <div className="min-w-0"><div className="font-semibold">{s.name}</div><div className="break-words text-text-2">{s.detail}</div></div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="card space-y-2 text-[14px]">
+          <p className="text-text-2">Проверка тратит часовой лимит запросов к Meta, поэтому запускается только по кнопке. Нажимайте, когда что-то не работает.</p>
+          <a href="/settings/instagram?check=1" className="btn-ghost w-full">🔍 Проверить связь с Meta</a>
+        </div>
+      )}
 
       <Section title="Вебхуки (сообщения от Meta)">
         <div className="card space-y-1 text-[14px]">
@@ -62,8 +71,8 @@ export default async function InstagramPage() {
 
       <Section title="ID вручную (если не найдены)">
         <form action={saveInstagramIds} className="card grid gap-3">
-          <label><span className="label">Facebook Page ID</span><input name="ig_page_id" inputMode="numeric" defaultValue={diag.ctx?.pageId ?? ""} className="field" /></label>
-          <label><span className="label">Instagram account ID</span><input name="ig_account_id" inputMode="numeric" defaultValue={diag.ctx?.igId ?? ""} className="field" /></label>
+          <label><span className="label">Facebook Page ID</span><input name="ig_page_id" inputMode="numeric" defaultValue={diag?.ctx?.pageId ?? ""} className="field" /></label>
+          <label><span className="label">Instagram account ID</span><input name="ig_account_id" inputMode="numeric" defaultValue={diag?.ctx?.igId ?? ""} className="field" /></label>
           <button className="btn-ghost">Сохранить ID</button>
         </form>
       </Section>

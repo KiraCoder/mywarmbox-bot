@@ -7,7 +7,8 @@ import { cronAuthorized } from "@/lib/webhook";
 
 export const maxDuration = 120;
 
-const BACKOFF_MS = 15 * 60_000;
+// Meta counts requests over a rolling hour, so repeated blocks get longer pauses: 15 → 30 → 60 min.
+const BACKOFF_STEPS_MIN = [15, 30, 60];
 
 /**
  * Called every ~30 seconds by a Supabase cron job. Reads new Instagram DMs through the
@@ -18,7 +19,7 @@ const BACKOFF_MS = 15 * 60_000;
 export async function POST(req: Request) {
   if (!cronAuthorized(req)) return new Response("Unauthorized", { status: 401 });
   const { data } = await db().from("settings").select("key,value")
-    .in("key", ["ig_polling", "ig_poll_since", "ig_poll_seen", "ig_poll_backoff_until", "ig_last_poll", "ig_api_usage"]);
+    .in("key", ["ig_polling", "ig_poll_since", "ig_poll_seen", "ig_poll_backoff_until", "ig_poll_backoff_level", "ig_last_poll", "ig_api_usage"]);
   const map = new Map((data ?? []).map((r) => [r.key as string, r.value]));
   if (map.get("ig_polling") !== true) return Response.json({ skipped: "polling off" });
   const backoff = map.get("ig_poll_backoff_until") as string | undefined;
@@ -56,15 +57,25 @@ export async function POST(req: Request) {
       }
       await Promise.allSettled(jobs);
       await save("ig_last_poll", { at: new Date().toISOString(), found: messages.length, ok: true });
+      await save("ig_poll_backoff_level", -1); // healthy again → next block starts at 15 min
       const pct = takeUsagePeak();
       if (pct != null) await save("ig_api_usage", { pct, at: new Date().toISOString() });
     } catch (e) {
       console.error("[ig poll]", e);
       const limited = isRateLimit(e);
-      if (limited) await save("ig_poll_backoff_until", new Date(Date.now() + BACKOFF_MS).toISOString());
+      let minutes = 0;
+      if (limited) {
+        // Blocked again within an hour of the last pause → next, longer step.
+        const prevUntil = backoff ? Date.parse(backoff) : 0;
+        const prevLevel = Number(map.get("ig_poll_backoff_level") ?? -1);
+        const level = Date.now() - prevUntil < 60 * 60_000 ? Math.min(prevLevel + 1, BACKOFF_STEPS_MIN.length - 1) : 0;
+        minutes = BACKOFF_STEPS_MIN[level];
+        await save("ig_poll_backoff_until", new Date(Date.now() + minutes * 60_000).toISOString());
+        await save("ig_poll_backoff_level", level);
+      }
       await save("ig_last_poll", {
         at: new Date().toISOString(), ok: false,
-        error: limited ? "Meta: лимит запросов, пауза 15 минут" : (e as Error).message,
+        error: limited ? `Meta: лимит запросов, пауза ${minutes} минут` : (e as Error).message,
       });
     }
   });
