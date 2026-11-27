@@ -39,20 +39,21 @@ export function ProductForm({ product }: { product: Product | null }) {
         <div className="tabnum space-y-2 rounded-xl bg-surface-2 p-3 text-[13px]">
           <div className="grid grid-cols-[1fr_auto_auto_auto] items-baseline gap-x-3 gap-y-1">
             <span className="text-text-2"></span><span className="text-right text-text-2">Себест.</span><span className="text-right text-text-2">Прибыль</span><span className="text-right text-text-2">Маржа</span>
-            <span>С упаковкой (напр. Бишкек)</span><span className="text-right">{fmt(unitCost)}</span>
+            <span>Склад Бишкек (с упаковкой)</span><span className="text-right">{fmt(unitCost)}</span>
             <span className={`text-right font-bold ${profit < 0 ? "text-bad" : "text-good"}`}>{fmt(profit)}</span><span className="text-right font-bold">{(margin * 100).toFixed(0)}%</span>
-            <span>Без упаковки (напр. Ош)</span><span className="text-right">{fmt(n(cost))}</span>
+            <span>Склад Ош (своя упаковка)</span><span className="text-right">{fmt(n(cost))}</span>
             <span className={`text-right font-bold ${profitNoPack < 0 ? "text-bad" : "text-good"}`}>{fmt(profitNoPack)}</span><span className="text-right font-bold">{(marginNoPack * 100).toFixed(0)}%</span>
           </div>
         </div>
         <p className="text-[12px] text-text-2">Реклама и прочие расходы учитываются отдельно (раздел «Расходы») и вычитаются в чистой прибыли.</p>
       </div>
 
-      <div className="card grid grid-cols-3 gap-2">
-        {!product && <label><span className="label">Остаток</span><input name="stock" inputMode="numeric" defaultValue="0" className="field" /></label>}
-        <label><span className="label">«Мало» при ≤</span><input name="low_stock_threshold" inputMode="numeric" defaultValue={product?.low_stock_threshold ?? 2} className="field" /></label>
+      <div className="card grid grid-cols-2 gap-2">
+        {!product && <label><span className="label">Остаток Бишкек</span><input name="stock_bishkek" inputMode="numeric" defaultValue="0" className="field" /></label>}
+        {!product && <label><span className="label">Остаток Ош</span><input name="stock_osh" inputMode="numeric" defaultValue="0" className="field" /></label>}
+        <label><span className="label">«Мало» при ≤ (на каждом складе)</span><input name="low_stock_threshold" inputMode="numeric" defaultValue={product?.low_stock_threshold ?? 2} className="field" /></label>
         <label><span className="label">Порядок</span><input name="sort" inputMode="numeric" defaultValue={product?.sort ?? 0} className="field" /></label>
-        <label className="col-span-3 flex items-center gap-2 pt-1"><input name="active" type="checkbox" defaultChecked={product?.active ?? true} className="h-5 w-5 accent-[var(--accent)]" /> Показывать боту (в продаже)</label>
+        <label className="col-span-2 flex items-center gap-2 pt-1"><input name="active" type="checkbox" defaultChecked={product?.active ?? true} className="h-5 w-5 accent-[var(--accent)]" /> Показывать боту (в продаже)</label>
       </div>
 
       <button className="btn-primary w-full">Сохранить</button>

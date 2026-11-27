@@ -12,8 +12,9 @@ export interface Product {
   price: number;
   cost_price: number;
   packaging_cost: number;
-  stock: number;
-  low_stock_threshold: number;
+  stock: number;                                  // total across warehouses (computed)
+  stock_by: { bishkek: number; osh: number };     // per warehouse
+  low_stock_threshold: number;                    // "мало" alert, applied to each warehouse
   photo_url: string | null;
   active: boolean;
   sort: number;
@@ -51,6 +52,7 @@ export interface Order {
   status: OrderStatus;
   source: "ad" | "organic" | "repeat" | "unknown";
   created_by: "bot" | "owner";
+  warehouse: "bishkek" | "osh";
   note: string | null;
   created_at: string;
   cancelled_at: string | null;

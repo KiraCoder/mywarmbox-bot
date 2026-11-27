@@ -9,6 +9,8 @@ import { saveSettings, DEFAULT_SETTINGS, type Settings } from "@/lib/settings";
 import type { OrderStatus } from "@/lib/types";
 import { classifyCity, deliveryQuote } from "@/lib/bot/tools";
 import { getSettings, packagingPaid } from "@/lib/settings";
+import { alertLowStockAfterOrder } from "@/lib/stock";
+import { warehouseFor, WAREHOUSE_LABEL, type Warehouse } from "@/lib/warehouse";
 import { SESSION_COOKIE } from "@/lib/auth";
 
 const str = (f: FormData, k: string) => (f.get(k) as string | null)?.trim() || null;
@@ -46,6 +48,8 @@ export async function createManualOrder(f: FormData) {
   const q = deliveryQuote(s, city);
   const fee = numf(f, "delivery_fee"); // real courier price, if known; can be filled in later
   const region = pickup ? "pickup" : classifyCity(city);
+  const chosen = str(f, "warehouse");
+  const warehouse: Warehouse = chosen === "bishkek" || chosen === "osh" ? chosen : warehouseFor(region, city, s.region_warehouse);
   const { data, error } = await db().rpc("create_order", {
     p: {
       channel: str(f, "channel") ?? "manual",
@@ -60,7 +64,8 @@ export async function createManualOrder(f: FormData) {
       gift_note: str(f, "gift_note"),
       delivery_fee: fee,
       delivery_cost: numf(f, "delivery_cost"),
-      charge_packaging: packagingPaid(s, region),
+      warehouse,
+      charge_packaging: packagingPaid(s, warehouse),
       discount: numf(f, "discount"),
       source: str(f, "source") ?? "unknown",
       created_by: "owner",
@@ -69,14 +74,16 @@ export async function createManualOrder(f: FormData) {
     },
   });
   if (error) return { error: humanError(error.message) };
+  const orderId = (data as { id: number }).id;
+  await alertLowStockAfterOrder(orderId, warehouse, s);
   revalidatePath("/", "layout");
-  redirect(`/orders/${(data as { id: number }).id}`);
+  redirect(`/orders/${orderId}`);
 }
 
 function humanError(m: string): string {
   if (m.includes("OUT_OF_STOCK")) {
-    const [, name, left] = m.match(/OUT_OF_STOCK:(.*?):(\d+)/) ?? [];
-    return `Недостаточно на складе: «${name}» осталось ${left} шт.`;
+    const [, name, left, wh] = m.match(/OUT_OF_STOCK:(.*?):(\d+):(\w+)/) ?? [];
+    return `Недостаточно на складе ${WAREHOUSE_LABEL[wh as Warehouse] ?? ""}: «${name}» осталось ${left} шт.`;
   }
   if (m.includes("NO_ITEMS")) return "Добавьте хотя бы один товар.";
   if (m.includes("STOCK_WOULD_BE_NEGATIVE")) return "Остаток не может быть меньше нуля.";
@@ -104,7 +111,15 @@ export async function saveProduct(id: string | null, f: FormData) {
   if (id) {
     must(await db().from("products").update(row).eq("id", id));
   } else {
-    must(await db().from("products").insert({ ...row, stock: Math.max(0, Math.round(numf(f, "stock"))) }));
+    // A database trigger creates an empty stock row in both warehouses; fill in the starting counts.
+    const created = must(await db().from("products").insert(row).select("id").single()) as { id: string };
+    for (const w of ["bishkek", "osh"] as const) {
+      const qty = Math.max(0, Math.round(numf(f, `stock_${w}`)));
+      if (qty > 0) {
+        const { error } = await db().rpc("adjust_stock", { p_product_id: created.id, p_warehouse: w, p_delta: qty, p_reason: "restock", p_note: "начальный остаток" });
+        if (error) throw new Error(error.message);
+      }
+    }
   }
   revalidatePath("/", "layout");
   redirect("/products");
@@ -119,8 +134,8 @@ async function uploadPhoto(file: File): Promise<string> {
   return bucket.getPublicUrl(path).data.publicUrl;
 }
 
-export async function adjustStock(productId: string, delta: number, reason: "restock" | "correction", note?: string) {
-  const { error } = await db().rpc("adjust_stock", { p_product_id: productId, p_delta: delta, p_reason: reason, p_note: note ?? null });
+export async function adjustStock(productId: string, warehouse: Warehouse, delta: number, reason: "restock" | "correction", note?: string) {
+  const { error } = await db().rpc("adjust_stock", { p_product_id: productId, p_warehouse: warehouse, p_delta: delta, p_reason: reason, p_note: note ?? null });
   if (error) return { error: humanError(error.message) };
   revalidatePath("/", "layout");
   return { ok: true };

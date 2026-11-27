@@ -3,6 +3,7 @@ import { db, must } from "./db";
 import { computeMetrics, type PeriodMetrics } from "./economics";
 import { addDays, startOfBishkekDay } from "./time";
 import type { Conversation, Expense, Order, Product } from "./types";
+import { WAREHOUSES, type Warehouse } from "./warehouse";
 
 /** Load everything for [from, to] (Bishkek dates, inclusive) and compute metrics. */
 export async function loadMetrics(from: string, to: string): Promise<PeriodMetrics> {
@@ -21,17 +22,35 @@ export async function loadMetrics(from: string, to: string): Promise<PeriodMetri
   });
 }
 
+export const PRODUCT_SELECT = "*, product_stock(warehouse, stock)";
+
 export async function listProducts(opts: { activeOnly?: boolean } = {}): Promise<Product[]> {
-  let q = db().from("products").select("*").order("sort").order("name");
+  let q = db().from("products").select(PRODUCT_SELECT).order("sort").order("name");
   if (opts.activeOnly) q = q.eq("active", true);
-  return (must(await q) as Product[]).map(normalizeProduct);
+  return (must(await q) as RawProduct[]).map(normalizeProduct);
 }
 
-export function normalizeProduct(p: Product): Product {
-  return { ...p, price: Number(p.price), cost_price: Number(p.cost_price), packaging_cost: Number(p.packaging_cost) };
+type RawProduct = Omit<Product, "stock_by"> & { product_stock?: { warehouse: Warehouse; stock: number }[] };
+
+/** Numbers come back from Postgres as strings; stock comes from the per-warehouse rows. */
+export function normalizeProduct(p: RawProduct): Product {
+  const stock_by = { bishkek: 0, osh: 0 };
+  for (const r of p.product_stock ?? []) stock_by[r.warehouse] = Number(r.stock);
+  const { product_stock: _omit, ...rest } = p;
+  void _omit;
+  return {
+    ...rest,
+    price: Number(p.price), cost_price: Number(p.cost_price), packaging_cost: Number(p.packaging_cost),
+    stock_by, stock: stock_by.bishkek + stock_by.osh,
+  };
 }
 
-export async function lowStock(): Promise<Product[]> {
+export interface LowStockRow { product: Product; warehouse: Warehouse; stock: number }
+
+/** Boxes at or below their "мало" level, per warehouse. */
+export async function lowStock(): Promise<LowStockRow[]> {
   const all = await listProducts({ activeOnly: true });
-  return all.filter((p) => p.stock <= p.low_stock_threshold);
+  return WAREHOUSES.flatMap((w) =>
+    all.filter((p) => p.stock_by[w] <= p.low_stock_threshold).map((p) => ({ product: p, warehouse: w, stock: p.stock_by[w] })),
+  );
 }

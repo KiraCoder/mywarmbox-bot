@@ -7,7 +7,7 @@ export default async function NewOrderPage() {
   return (
     <>
       <PageHeader title="Новый заказ" back="/orders" />
-      <NewOrderForm products={products.map((p) => ({ id: p.id, name: p.name, price: p.price, stock: p.stock }))} />
+      <NewOrderForm products={products.map((p) => ({ id: p.id, name: p.name, price: p.price, stock_by: p.stock_by }))} />
     </>
   );
 }

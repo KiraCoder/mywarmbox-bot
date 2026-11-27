@@ -7,6 +7,7 @@ import { formatDateTimeRu } from "@/lib/time";
 import type { Order } from "@/lib/types";
 import { PageHeader, Section, StatusChip } from "@/components/ui";
 import { OrderActions } from "@/components/OrderActions";
+import { WAREHOUSE_LABEL } from "@/lib/warehouse";
 import { updateOrderMoney } from "../../actions";
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
@@ -36,6 +37,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         <Row k="Получатель" v={o.customer_name} />
         <Row k="Телефон" v={o.phone && <a className="text-accent" href={`tel:${o.phone}`}>{o.phone}</a>} />
         <Row k="Город" v={`${o.city ?? "—"} (${REGION[o.region_type ?? "unknown"]})`} />
+        <Row k="Склад" v={WAREHOUSE_LABEL[o.warehouse] ?? o.warehouse} />
         <Row k="Адрес" v={o.address} />
         <Row k="Когда" v={o.delivery_date} />
         <Row k="Открытка" v={o.gift_note} />

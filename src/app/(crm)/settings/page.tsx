@@ -70,12 +70,21 @@ export default async function SettingsPage() {
           </div>
         </Section>
 
-        <Section title="Упаковка">
-          <div className="card">
-            <p className="mb-2 text-[13px] text-text-2">Где мы платим за упаковку? Если не отмечено — упаковываем сами, и стоимость упаковки бокса не входит в себестоимость заказа.</p>
-            <C s={s} name="packaging_paid_bishkek" label="Бишкек (и самовывоз)" />
-            <C s={s} name="packaging_paid_osh" label="Ош" />
-            <C s={s} name="packaging_paid_region" label="Регионы" />
+        <Section title="Склады и упаковка">
+          <div className="card space-y-3">
+            <p className="text-[13px] text-text-2">У каждого бокса отдельный остаток в Бишкеке и в Оше. Заказ по Бишкеку списывается со склада Бишкек, по Ошу — со склада Ош.</p>
+            <label className="block"><span className="label">Заказы в регионы отправляем со склада</span>
+              <select name="region_warehouse" defaultValue={s.region_warehouse} className="field">
+                <option value="nearest">Ближайший: юг (Жалал-Абад, Баткен, Ошская обл.) — Ош, остальные — Бишкек</option>
+                <option value="bishkek">Всегда Бишкек</option>
+                <option value="osh">Всегда Ош</option>
+              </select>
+            </label>
+            <div>
+              <span className="label">Где мы платим за упаковку? (если нет — упаковываем сами, упаковка не входит в себестоимость)</span>
+              <C s={s} name="packaging_paid_bishkek" label="Склад Бишкек" />
+              <C s={s} name="packaging_paid_osh" label="Склад Ош" />
+            </div>
           </div>
         </Section>
 
@@ -85,6 +94,7 @@ export default async function SettingsPage() {
             <div>
               <C s={s} name="notify_new_orders" label="Новый заказ" />
               <C s={s} name="notify_handoffs" label="Клиенту нужен менеджер" />
+              <C s={s} name="notify_low_stock" label="Бокс заканчивается на складе (Бишкек / Ош отдельно)" />
               <C s={s} name="daily_report" label="Итоги дня (21:00)" />
               <C s={s} name="weekly_report" label="Итоги недели (воскресенье, 21:10)" />
             </div>

@@ -4,7 +4,8 @@ import { useActionState, useState } from "react";
 import { createManualOrder } from "@/app/(crm)/actions";
 import { CHANNEL, SOURCE } from "@/lib/labels";
 
-type P = { id: string; name: string; price: number; stock: number };
+type P = { id: string; name: string; price: number; stock_by: { bishkek: number; osh: number } };
+const stockLabel = (p: P) => `Бш ${p.stock_by.bishkek} · Ош ${p.stock_by.osh}`;
 const fmt = (n: number) => `${Math.round(n).toLocaleString("ru-RU")} с`;
 
 export function NewOrderForm({ products }: { products: P[] }) {
@@ -27,7 +28,7 @@ export function NewOrderForm({ products }: { products: P[] }) {
           const p = byId.get(i.product_id)!;
           return (
             <div key={i.product_id} className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate">{p.name}<span className="ml-1 text-[12px] text-text-2">({p.stock} шт)</span></span>
+              <span className="min-w-0 flex-1 truncate">{p.name}<span className="ml-1 text-[12px] text-text-2">({stockLabel(p)})</span></span>
               <button type="button" className="btn-ghost !px-3 !py-1.5" onClick={() => setItems((c) => c.map((x) => x.product_id === i.product_id ? { ...x, qty: x.qty - 1 } : x).filter((x) => x.qty > 0))}>−</button>
               <span className="tabnum w-6 text-center font-semibold">{i.qty}</span>
               <button type="button" className="btn-ghost !px-3 !py-1.5" onClick={() => add(i.product_id)}>+</button>
@@ -36,12 +37,19 @@ export function NewOrderForm({ products }: { products: P[] }) {
         })}
         <select className="field" value="" onChange={(e) => add(e.target.value)}>
           <option value="">+ Добавить бокс…</option>
-          {products.map((p) => <option key={p.id} value={p.id} disabled={p.stock === 0}>{p.name} — {fmt(p.price)} {p.stock === 0 ? "(нет)" : `(${p.stock} шт)`}</option>)}
+          {products.map((p) => <option key={p.id} value={p.id} disabled={p.stock_by.bishkek + p.stock_by.osh === 0}>{p.name} — {fmt(p.price)} ({stockLabel(p)})</option>)}
         </select>
         <div className="flex justify-between pt-1 font-semibold"><span>Товары</span><span className="tabnum">{fmt(total)}</span></div>
       </div>
 
       <div className="card grid grid-cols-2 gap-3">
+        <label className="col-span-2"><span className="label">Со склада</span>
+          <select name="warehouse" className="field" defaultValue="auto">
+            <option value="auto">Авто: по городу доставки</option>
+            <option value="bishkek">Бишкек</option>
+            <option value="osh">Ош</option>
+          </select>
+        </label>
         <label><span className="label">Канал</span>
           <select name="channel" className="field" defaultValue="instagram">{Object.entries(CHANNEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         </label>

@@ -3,6 +3,7 @@ import { loadMetrics, lowStock } from "./data";
 import { change, type PeriodMetrics } from "./economics";
 import { som, pct } from "./money";
 import { addDays, bishkekDate, formatDateRu } from "./time";
+import { WAREHOUSES, WAREHOUSE_LABEL } from "./warehouse";
 
 const CH: Record<string, string> = { instagram: "Instagram", whatsapp: "WhatsApp", threads: "Threads", manual: "Вручную" };
 
@@ -37,7 +38,12 @@ function body(m: PeriodMetrics, prev?: PeriodMetrics): string[] {
 async function stockLines(): Promise<string[]> {
   const low = await lowStock();
   if (!low.length) return [];
-  return ["", "⚠️ Заканчивается:", ...low.map((p) => `• ${p.name}: ${p.stock} шт`)];
+  const out: string[] = [];
+  for (const w of WAREHOUSES) {
+    const rows = low.filter((r) => r.warehouse === w);
+    if (rows.length) out.push("", `⚠️ Заканчивается — склад ${WAREHOUSE_LABEL[w]}:`, ...rows.map((r) => `• ${r.product.name}: ${r.stock === 0 ? "нет" : `${r.stock} шт`}`));
+  }
+  return out;
 }
 
 export async function dailyReport(day: string = bishkekDate()): Promise<string> {

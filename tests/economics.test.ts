@@ -6,7 +6,7 @@ const order = (o: Partial<Order>): Order => ({
   id: 1, channel: "instagram", conversation_id: null, customer_handle: null, customer_name: null, phone: null,
   city: "Бишкек", region_type: "bishkek", address: null, delivery_method: "yandex", delivery_date: null, gift_note: null,
   delivery_fee: 250, delivery_cost: 0, discount: 0, items_total: 0, total: 0, cost_total: 0, status: "new",
-  source: "unknown", created_by: "bot", note: null, created_at: "2026-11-20T06:00:00Z", cancelled_at: null, order_items: [], ...o,
+  source: "unknown", created_by: "bot", warehouse: "bishkek", note: null, created_at: "2026-11-20T06:00:00Z", cancelled_at: null, order_items: [], ...o,
 });
 const exp = (e: Partial<Expense>): Expense => ({
   id: 1, spent_on: "2026-11-20", category: "ads", platform: "instagram", campaign: null, amount: 0,
@@ -73,6 +73,7 @@ describe("computeMetrics", () => {
     expect(m.byProduct[0].name).toBe("Box A");
     expect(m.byProduct[0].salesRevenue).toBe(4500);
     expect(m.byRegion.region.orders).toBe(1);
+    expect(m.byWarehouse.bishkek.orders).toBe(2);
     expect(m.byDay).toHaveLength(2);
     expect(m.byDay[0].salesRevenue).toBe(4500);
     expect(m.byDay[1].grossProfit).toBe(3000 - 1800 - 350);

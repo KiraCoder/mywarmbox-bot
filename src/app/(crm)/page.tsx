@@ -10,6 +10,7 @@ import type { Order } from "@/lib/types";
 import { Delta, Section, Stat, StatusChip } from "@/components/ui";
 import { DailyBars } from "@/components/charts";
 import { ModeSwitch } from "@/components/ModeSwitch";
+import { WAREHOUSE_LABEL } from "@/lib/warehouse";
 
 export default async function Dashboard() {
   const today = bishkekDate();
@@ -95,10 +96,10 @@ export default async function Dashboard() {
       {low.length > 0 && (
         <Section title="Заканчивается" action={<Link href="/products" className="text-[14px] font-semibold text-accent">Склад</Link>}>
           <div className="card divide-y divide-border !py-1">
-            {low.map((p) => (
-              <div key={p.id} className="flex justify-between py-2.5 text-[15px]">
-                <span>{p.name}</span>
-                <span className={`tabnum font-semibold ${p.stock === 0 ? "text-bad" : "text-warn"}`}>{p.stock === 0 ? "нет" : `${p.stock} шт`}</span>
+            {low.map((r) => (
+              <div key={`${r.product.id}-${r.warehouse}`} className="flex justify-between gap-2 py-2.5 text-[15px]">
+                <span className="min-w-0 truncate">{r.product.name}<span className="ml-1.5 chip bg-surface-2 text-text-2">{WAREHOUSE_LABEL[r.warehouse]}</span></span>
+                <span className={`tabnum shrink-0 font-semibold ${r.stock === 0 ? "text-bad" : "text-warn"}`}>{r.stock === 0 ? "нет" : `${r.stock} шт`}</span>
               </div>
             ))}
           </div>

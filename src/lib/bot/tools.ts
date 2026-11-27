@@ -6,6 +6,8 @@ import { listProducts } from "../data";
 import { som } from "../money";
 import { notifyOwner } from "../notify";
 import { packagingPaid, type Settings } from "../settings";
+import { alertLowStockAfterOrder } from "../stock";
+import { warehouseFor, WAREHOUSE_LABEL, type Warehouse } from "../warehouse";
 import type { Conversation, Order } from "../types";
 
 export type Tool = Anthropic.Beta.BetaTool;
@@ -14,7 +16,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_catalog",
     description:
-      "Get the current list of gift boxes from the shop's CRM: id, name and what's inside (always write box and item names exactly as given, in Russian, even in Kyrgyz chats), price in som, stock status and whether a photo exists. Call this before stating any price, contents or availability.",
+      "Get the current list of gift boxes from the shop's CRM: id, name and what's inside (always write box and item names exactly as given, in Russian, even in Kyrgyz chats), stock in each warehouse (Bishkek, Osh), price in som, stock status and whether a photo exists. Call this before stating any price, contents or availability.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
@@ -72,6 +74,11 @@ export const TOOLS: Tool[] = [
           description: "How the customer found the shop, if they mentioned it (saw an ad, follows the page, ordered before).",
         },
         note: { type: "string", description: "Anything else the owner should know." },
+        warehouse: {
+          type: "string",
+          enum: ["bishkek", "osh"],
+          description: "Only if the customer agreed to ship from the OTHER city because the usual warehouse is out of stock. Omit otherwise (the shop picks the warehouse by the city).",
+        },
       },
       required: ["items", "customer_name", "phone", "city", "address"],
       additionalProperties: false,
@@ -117,6 +124,7 @@ export function deliveryQuote(s: Settings, city: string) {
   const inCity = region !== "region";
   return {
     region,
+    ships_from_warehouse: warehouseFor(region, city, s.region_warehouse),
     method: inCity ? "yandex" : "courier",
     method_name: inCity ? "Яндекс Доставка" : s.region_courier_name,
     price_range_som: inCity ? [s.city_fee_min, s.city_fee_max] : [s.region_fee_min, s.region_fee_max],
@@ -141,8 +149,10 @@ export async function runTool(name: string, input: any, ctx: ToolContext): Promi
           name: p.name,
           contents: p.description || undefined,
           price_som: p.price,
-          in_stock: p.stock > 0,
-          few_left: p.stock > 0 && p.stock <= 3 ? p.stock : undefined,
+          in_stock_bishkek: p.stock_by.bishkek > 0,
+          in_stock_osh: p.stock_by.osh > 0,
+          few_left_bishkek: p.stock_by.bishkek > 0 && p.stock_by.bishkek <= 3 ? p.stock_by.bishkek : undefined,
+          few_left_osh: p.stock_by.osh > 0 && p.stock_by.osh <= 3 ? p.stock_by.osh : undefined,
           has_photo: Boolean(p.photo_url),
         })),
       );
@@ -184,6 +194,7 @@ async function createOrderTool(input: any, ctx: ToolContext): Promise<string> {
   }
   const products = await listProducts();
   const q = deliveryQuote(s, String(input.city));
+  const warehouse: Warehouse = input.warehouse === "osh" || input.warehouse === "bishkek" ? input.warehouse : q.ships_from_warehouse;
   const c = ctx.conversation;
 
   const { data, error } = await db().rpc("create_order", {
@@ -202,7 +213,8 @@ async function createOrderTool(input: any, ctx: ToolContext): Promise<string> {
       // Delivery price isn't known yet (Yandex calculates it); the owner can enter it on the order later.
       delivery_fee: 0,
       delivery_cost: 0,
-      charge_packaging: packagingPaid(s, q.region),
+      warehouse,
+      charge_packaging: packagingPaid(s, warehouse),
       discount: 0,
       source: c.order_count > 0 ? "repeat" : input.source ?? "unknown",
       created_by: "bot",
@@ -214,8 +226,9 @@ async function createOrderTool(input: any, ctx: ToolContext): Promise<string> {
   if (error) {
     const m = error.message;
     if (m.includes("OUT_OF_STOCK")) {
-      const [, name, left] = m.match(/OUT_OF_STOCK:(.*?):(\d+)/) ?? [];
-      return `Not created: "${name}" has only ${left} left. Tell the customer and offer to change the quantity or another box.`;
+      const [, name, left, wh] = m.match(/OUT_OF_STOCK:(.*?):(\d+):(\w+)/) ?? [];
+      const other = wh === "osh" ? "bishkek" : "osh";
+      return `Not created: the ${wh} warehouse has only ${left} of "${name}". Check get_catalog: if the ${other} warehouse has it, offer to send it from there (it takes longer) and, if the customer agrees, call create_order again with warehouse="${other}". Otherwise offer another quantity or another box.`;
     }
     if (m.includes("PRODUCT_NOT_FOUND")) return "Not created: unknown product id. Call get_catalog and use the exact ids.";
     console.error("[create_order]", error);
@@ -225,6 +238,7 @@ async function createOrderTool(input: any, ctx: ToolContext): Promise<string> {
   const order = data as Order;
   ctx.events.orders.push(order);
   if (s.notify_new_orders) await notifyOwner(orderAlert(order, input, c, products));
+  await alertLowStockAfterOrder(order.id, warehouse, s);
   return JSON.stringify({
     created: true,
     order_number: order.id,
@@ -255,6 +269,7 @@ function orderAlert(o: Order, input: any, c: Conversation, products: { id: strin
     who(c),
     "",
     items,
+    `Склад: ${WAREHOUSE_LABEL[o.warehouse as Warehouse] ?? o.warehouse}`,
     `Сумма за боксы: ${som(Number(o.items_total))} (доставка отдельно — уточните у ${o.region_type === "region" ? "курьера" : "Яндекса"})`,
     `Получатель: ${input.customer_name}, ${input.phone}`,
     `Адрес: ${input.city}, ${input.address}`,

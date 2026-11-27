@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { normalizeProduct } from "@/lib/data";
+import { normalizeProduct, PRODUCT_SELECT } from "@/lib/data";
 import type { Product } from "@/lib/types";
 import { PageHeader } from "@/components/ui";
 import { ProductForm } from "@/components/ProductForm";
@@ -9,9 +9,9 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   let product: Product | null = null;
   if (id !== "new") {
-    const { data } = await db().from("products").select("*").eq("id", id).maybeSingle();
+    const { data } = await db().from("products").select(PRODUCT_SELECT).eq("id", id).maybeSingle();
     if (!data) notFound();
-    product = normalizeProduct(data as Product);
+    product = normalizeProduct(data as unknown as Parameters<typeof normalizeProduct>[0]);
   }
   return (
     <>

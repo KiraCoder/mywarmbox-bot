@@ -1,5 +1,6 @@
 import "server-only";
 import { db, must } from "./db";
+import type { RegionWarehouse, Warehouse } from "./warehouse";
 
 /**
  * Bot modes the owner can switch from the CRM (or by WhatsApp command):
@@ -29,14 +30,16 @@ export interface Settings {
   region_courier_name: string;
   region_delivery_days: string;
   delivery_notes: string;
-  // Packaging cost is only paid in some cities (e.g. Osh boxes are packed in-house)
+  // Packaging cost depends on the warehouse that packs the box (Osh packs in-house)
   packaging_paid_bishkek: boolean;
   packaging_paid_osh: boolean;
-  packaging_paid_region: boolean;
+  // Where orders to other regions ship from
+  region_warehouse: RegionWarehouse;
   // Owner
   owner_whatsapp: string;          // digits only, e.g. 996555123456
   notify_new_orders: boolean;
   notify_handoffs: boolean;
+  notify_low_stock: boolean;       // alert when a warehouse runs low after an order
   owner_takeover_hours: number;    // bot stays quiet this long after owner writes in a chat
   daily_report: boolean;
   weekly_report: boolean;
@@ -64,10 +67,11 @@ export const DEFAULT_SETTINGS: Settings = {
   delivery_notes: "",
   packaging_paid_bishkek: true,
   packaging_paid_osh: false,
-  packaging_paid_region: true,
+  region_warehouse: "nearest",
   owner_whatsapp: "",
   notify_new_orders: true,
   notify_handoffs: true,
+  notify_low_stock: true,
   owner_takeover_hours: 12,
   daily_report: true,
   weekly_report: true,
@@ -89,9 +93,7 @@ export async function saveSettings(patch: Partial<Settings>): Promise<void> {
   if (rows.length) must(await db().from("settings").upsert(rows));
 }
 
-/** Whether the box's packaging cost applies to an order going to this region. */
-export function packagingPaid(s: Settings, region: "bishkek" | "osh" | "region" | "pickup"): boolean {
-  if (region === "osh") return s.packaging_paid_osh;
-  if (region === "region") return s.packaging_paid_region;
-  return s.packaging_paid_bishkek; // Bishkek and pickup
+/** Whether the box's packaging cost applies to an order packed in this warehouse. */
+export function packagingPaid(s: Pick<Settings, "packaging_paid_bishkek" | "packaging_paid_osh">, warehouse: Warehouse): boolean {
+  return warehouse === "osh" ? s.packaging_paid_osh : s.packaging_paid_bishkek;
 }

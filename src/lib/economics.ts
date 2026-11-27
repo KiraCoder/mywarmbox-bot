@@ -60,6 +60,7 @@ export interface PeriodMetrics extends Bucket {
   byProduct: { name: string; units: number; salesRevenue: number; grossProfit: number }[];
   byRegion: Record<string, Bucket>;
   bySource: Record<string, Bucket>;
+  byWarehouse: Record<string, Bucket>;
   byDay: { date: string; salesRevenue: number; grossProfit: number; netProfit: number; orders: number; expenses: number }[];
   expensesByCategory: Record<string, number>;
   adsByPlatform: Record<string, { spend: number; reach: number; clicks: number; messages: number }>;
@@ -80,6 +81,7 @@ export function computeMetrics(input: {
   const byChannel = Object.fromEntries(channels.map((c) => [c, { ...emptyBucket(), conversations: 0 }])) as PeriodMetrics["byChannel"];
   const byRegion: Record<string, Bucket> = {};
   const bySource: Record<string, Bucket> = {};
+  const byWarehouse: Record<string, Bucket> = {};
   const products = new Map<string, { name: string; units: number; salesRevenue: number; grossProfit: number }>();
 
   const total = emptyBucket();
@@ -97,6 +99,7 @@ export function computeMetrics(input: {
     add(byChannel[o.channel] ?? (byChannel[o.channel] = { ...emptyBucket(), conversations: 0 }));
     add((byRegion[o.region_type ?? "unknown"] ??= emptyBucket()));
     add((bySource[o.source ?? "unknown"] ??= emptyBucket()));
+    add((byWarehouse[o.warehouse ?? "bishkek"] ??= emptyBucket()));
     deliveryCost += n(o.delivery_cost);
     totalCollected += n(o.total);
 
@@ -163,6 +166,7 @@ export function computeMetrics(input: {
     byProduct: [...products.values()].sort((a, b) => b.salesRevenue - a.salesRevenue),
     byRegion,
     bySource,
+    byWarehouse,
     byDay: [...days.values()],
     expensesByCategory,
     adsByPlatform,

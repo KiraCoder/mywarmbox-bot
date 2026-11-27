@@ -4,6 +4,7 @@ import { listProducts } from "../data";
 import { som } from "../money";
 import { dailyReport, weeklyReport } from "../reports";
 import { saveSettings, type BotMode } from "../settings";
+import { WAREHOUSES, WAREHOUSE_LABEL } from "../warehouse";
 import { bishkekDate, startOfBishkekDay } from "../time";
 import type { Order } from "../types";
 
@@ -24,7 +25,10 @@ export async function handleOwnerCommand(raw: string): Promise<string> {
   if (/^(склад|остат|stock)/.test(t)) {
     const ps = await listProducts({ activeOnly: true });
     if (!ps.length) return "Товаров пока нет. Добавьте их в CRM.";
-    return "📦 Остатки:\n" + ps.map((p) => `${p.stock <= p.low_stock_threshold ? "⚠️" : "•"} ${p.name}: ${p.stock} шт`).join("\n");
+    return WAREHOUSES.map((w) =>
+      `📦 Склад ${WAREHOUSE_LABEL[w]}:\n` +
+      ps.map((p) => `${p.stock_by[w] <= p.low_stock_threshold ? "⚠️" : "•"} ${p.name}: ${p.stock_by[w]} шт`).join("\n"),
+    ).join("\n\n");
   }
   if (/^(заказы|orders)/.test(t)) {
     const start = startOfBishkekDay(bishkekDate()).toISOString();

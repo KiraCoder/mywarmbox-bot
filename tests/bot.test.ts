@@ -3,6 +3,7 @@ import { detectLanguage } from "@/lib/bot/language";
 import { classifyCity, deliveryQuote } from "@/lib/bot/tools";
 import { sanitize, trimHistory } from "@/lib/bot/agent";
 import { DEFAULT_SETTINGS, packagingPaid } from "@/lib/settings";
+import { warehouseFor } from "@/lib/warehouse";
 import { splitMessage } from "@/lib/channels/meta";
 import { parseInstagramWebhook } from "@/lib/channels/instagram";
 import { parseWhatsAppWebhook } from "@/lib/channels/whatsapp";
@@ -33,12 +34,26 @@ describe("delivery", () => {
     expect(deliveryQuote(s, "Ош")).toMatchObject({ method: "yandex", price_range_som: [150, 500] });
     expect(deliveryQuote(s, "Талас")).toMatchObject({ method: "courier", price_range_som: [350, 400] });
   });
-  it("charges packaging only where the shop pays for it", () => {
+  it("charges packaging only in the warehouse where the shop pays for it", () => {
     const s = { ...DEFAULT_SETTINGS };
     expect(packagingPaid(s, "bishkek")).toBe(true);
     expect(packagingPaid(s, "osh")).toBe(false);
-    expect(packagingPaid(s, "region")).toBe(true);
-    expect(packagingPaid(s, "pickup")).toBe(true);
+  });
+  it("picks the warehouse by destination", () => {
+    expect(warehouseFor("bishkek", "Бишкек", "nearest")).toBe("bishkek");
+    expect(warehouseFor("osh", "Ош", "nearest")).toBe("osh");
+    expect(warehouseFor("region", "Жалал-Абад", "nearest")).toBe("osh");
+    expect(warehouseFor("region", "г. Кара-Суу", "nearest")).toBe("osh");
+    expect(warehouseFor("region", "Баткен", "nearest")).toBe("osh");
+    expect(warehouseFor("region", "Каракол", "nearest")).toBe("bishkek");
+    expect(warehouseFor("region", "Нарын", "nearest")).toBe("bishkek");
+    expect(warehouseFor("region", "Жалал-Абад", "bishkek")).toBe("bishkek");
+    expect(warehouseFor("region", "Каракол", "osh")).toBe("osh");
+    expect(warehouseFor("pickup", "", "nearest")).toBe("bishkek");
+  });
+  it("delivery quote names the shipping warehouse", () => {
+    expect(deliveryQuote({ ...DEFAULT_SETTINGS }, "Узген")).toMatchObject({ method: "courier", ships_from_warehouse: "osh" });
+    expect(deliveryQuote({ ...DEFAULT_SETTINGS }, "Токмок")).toMatchObject({ ships_from_warehouse: "bishkek" });
   });
 });
 

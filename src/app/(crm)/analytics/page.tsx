@@ -7,6 +7,7 @@ import { addDays, bishkekDate, formatDateRu } from "@/lib/time";
 import { Delta, PageHeader, Section, Stat } from "@/components/ui";
 import { DailyBars } from "@/components/charts";
 import { HBars } from "@/components/HBars";
+import { WAREHOUSE_LABEL, type Warehouse } from "@/lib/warehouse";
 
 const PRESETS = [
   { k: "7", label: "7 дней" }, { k: "30", label: "30 дней" }, { k: "60", label: "2 мес" }, { k: "90", label: "3 мес" }, { k: "month", label: "Этот месяц" },
@@ -117,6 +118,12 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       <Section title="Боксы">
         <div className="card">
           <HBars format={som} rows={m.byProduct.map((p) => ({ label: p.name, value: p.salesRevenue, sub: `${p.units} шт · приб. ${som(p.grossProfit)}` }))} />
+        </div>
+      </Section>
+
+      <Section title="Склады">
+        <div className="card">
+          <HBars format={som} rows={Object.entries(m.byWarehouse).map(([k, b]) => ({ label: `Склад ${WAREHOUSE_LABEL[k as Warehouse] ?? k}`, value: b.salesRevenue, sub: `${b.orders} зак. · приб. ${som(b.grossProfit)}` })).sort((a, b) => b.value - a.value)} />
         </div>
       </Section>
 
