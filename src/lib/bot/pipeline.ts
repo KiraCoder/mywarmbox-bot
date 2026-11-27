@@ -19,6 +19,7 @@ export interface Inbound {
   text: string;
   media: { type: "image"; url?: string; wa_media_id?: string }[];
   displayName?: string;
+  username?: string;      // Instagram @handle when already known (polling)
 }
 
 /** Remember an event id; returns false if we've already seen it (Meta retries webhooks). */
@@ -34,8 +35,8 @@ async function upsertConversation(inb: Inbound): Promise<Conversation> {
     .eq("channel", inb.channel).eq("external_id", inb.externalId).maybeSingle();
   if (existing.data) return existing.data as Conversation;
 
-  let username: string | undefined, name = inb.displayName;
-  if (inb.channel === "instagram") {
+  let username: string | undefined = inb.username, name = inb.displayName;
+  if (inb.channel === "instagram" && !username) {
     const p = await igProfile(inb.externalId);
     username = p.username; name = p.name ?? name;
   }

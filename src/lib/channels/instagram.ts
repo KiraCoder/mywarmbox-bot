@@ -199,6 +199,13 @@ export async function igDiagnose(): Promise<{ mode: IgMode | null; steps: DiagSt
     return list.length ? list.join(", ") : "пусто";
   });
   const ctx = await unifiedContext(true);
+  if (ctx.igId) {
+    await run("Чтение переписок (conversations)", async () => {
+      const r = await metaFetch(`${fbBase()}/${ctx.igId}/conversations?platform=instagram&fields=id,updated_time&limit=5`, t);
+      const list = r.data ?? [];
+      return list.length ? `видно ${list.length} посл. переписок, последняя: ${list[0].updated_time}` : "переписок не видно";
+    });
+  }
   steps.push({ name: "Найдено", ok: Boolean(ctx.pageId && ctx.igId), detail: `page: ${ctx.pageId ?? "—"} · IG: ${ctx.igId ?? "—"}${ctx.igUsername ? ` (@${ctx.igUsername})` : ""} · page token: ${ctx.pageToken ? "есть" : "нет"}` });
   if (ctx.pageId) {
     await run("Подписка страницы на вебхуки", async () => {
@@ -282,4 +289,64 @@ export function parseInstagramWebhook(body: any): IgInbound[] {
     }
   }
   return out;
+}
+
+// ── Polling fallback ───────────────────────────────────────────────────────────
+// Under Meta's "Unified login" (new apps, late 2026) DM webhooks may never arrive, while the
+// conversations API shows new DMs within seconds. The poller reads recent conversations and
+// turns new messages into the same events the webhook would have produced.
+
+export interface PolledMessage {
+  kind: "message" | "echo";
+  customerId: string;      // IG-scoped ID of the customer (same ID webhooks use)
+  username?: string;
+  mid: string;
+  text: string;
+  images: string[];
+  createdAt: string;
+}
+
+export async function igPollConversations(sinceIso: string): Promise<{ messages: PolledMessage[]; newestIso: string | null }> {
+  const t = await token();
+  const isIgLogin = modeOf(t) === "instagram_login";
+  const base = isIgLogin ? igBase() : fbBase();
+  const igId = isIgLogin ? "me" : (await unifiedContext()).igId;
+  if (!igId) throw new Error("Instagram account ID is unknown (save it on the diagnostics screen)");
+
+  const list = await metaFetch(
+    `${base}/${igId}/conversations?platform=instagram&fields=id,updated_time,participants&limit=20`, t,
+  );
+  const since = Date.parse(sinceIso);
+  const out: PolledMessage[] = [];
+  let newest: number | null = null;
+
+  for (const conv of list.data ?? []) {
+    const updated = Date.parse(conv.updated_time ?? "");
+    if (!(updated > since)) continue;
+    const r = await metaFetch(
+      `${base}/${conv.id}?fields=messages.limit(10){id,created_time,from,to,message,attachments}`, t,
+    );
+    for (const m of r.messages?.data ?? []) {
+      const created = Date.parse(m.created_time ?? "");
+      if (!(created > since)) continue;
+      newest = Math.max(newest ?? 0, created);
+      const fromId = String(m.from?.id ?? "");
+      const fromShop = fromId === String(igId) || (m.from?.username && m.from.username === (await unifiedContext()).igUsername);
+      const other = fromShop ? m.to?.data?.[0] : m.from;
+      const images = (m.attachments?.data ?? [])
+        .map((a: any) => a.image_data?.url ?? a.image_data?.preview_url)
+        .filter(Boolean) as string[];
+      out.push({
+        kind: fromShop ? "echo" : "message",
+        customerId: String(other?.id ?? ""),
+        username: other?.username,
+        mid: String(m.id),
+        text: String(m.message ?? "").trim() || (images.length ? "" : "[вложение]"),
+        images,
+        createdAt: m.created_time,
+      });
+    }
+  }
+  out.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return { messages: out.filter((m) => m.customerId), newestIso: newest ? new Date(newest).toISOString() : null };
 }

@@ -3,16 +3,21 @@ import { igDiagnose } from "@/lib/channels/instagram";
 import { formatDateTimeRu } from "@/lib/time";
 import { PageHeader, Section } from "@/components/ui";
 import { SubscribeButton } from "@/components/SubscribeButton";
+import { PollingToggle } from "@/components/PollingToggle";
 import { saveInstagramIds } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 export default async function InstagramPage() {
-  const [diag, last, lastMsg] = await Promise.all([
+  const [diag, last, lastMsg, pollRows] = await Promise.all([
     igDiagnose(),
     db().from("settings").select("value").eq("key", "ig_last_webhook").maybeSingle(),
     db().from("messages").select("created_at, conversations!inner(channel)").eq("role", "customer").eq("conversations.channel", "instagram").order("id", { ascending: false }).limit(1).maybeSingle(),
+    db().from("settings").select("key,value").in("key", ["ig_polling", "ig_last_poll"]),
   ]);
+  const pollMap = new Map((pollRows.data ?? []).map((r) => [r.key as string, r.value]));
+  const pollingOn = pollMap.get("ig_polling") === true;
+  const lastPoll = pollMap.get("ig_last_poll") as { at: string; ok: boolean; found?: number; error?: string } | undefined;
   const hook = last.data?.value as { at: string; status: string } | undefined;
 
   return (
@@ -33,6 +38,15 @@ export default async function InstagramPage() {
         <div className="card space-y-1 text-[14px]">
           <div>Последний вызов от Meta: {hook ? <b>{formatDateTimeRu(hook.at)} · {hook.status === "ok" ? "подпись верна ✓" : "НЕВЕРНАЯ ПОДПИСЬ ✗ (проверьте IG_APP_SECRET = App Secret из App settings → Basic)"}</b> : <b className="text-bad">ещё не было</b>}</div>
           <div>Последнее сообщение клиента в базе: {lastMsg.data ? <b>{formatDateTimeRu(lastMsg.data.created_at as string)}</b> : <b>нет</b>}</div>
+        </div>
+      </Section>
+
+      <Section title="Проверка входящих (если Meta не присылает вебхуки)">
+        <div className="card space-y-2 text-[14px]">
+          <p className="text-[13px] text-text-2">У новых приложений Meta сообщения иногда не приходят через вебхук. Тогда бот сам проверяет директ каждые ~20 секунд и отвечает на новые сообщения.</p>
+          <div>Статус: <b className={pollingOn ? "text-good" : "text-text-2"}>{pollingOn ? "включено" : "выключено"}</b></div>
+          <div>Последняя проверка: {lastPoll ? <b className={lastPoll.ok ? "" : "text-bad"}>{formatDateTimeRu(lastPoll.at)} · {lastPoll.ok ? `новых сообщений: ${lastPoll.found ?? 0}` : `ошибка: ${lastPoll.error}`}</b> : <b>ещё не было</b>}</div>
+          <PollingToggle on={pollingOn} />
         </div>
       </Section>
 

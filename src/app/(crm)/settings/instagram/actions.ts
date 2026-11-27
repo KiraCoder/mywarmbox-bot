@@ -22,3 +22,13 @@ export async function saveInstagramIds(f: FormData) {
   }
   revalidatePath("/settings/instagram");
 }
+
+/** Turn the inbox polling fallback on/off. Turning it on starts from "now" (old chats are never answered). */
+export async function setInstagramPolling(on: boolean) {
+  const now = new Date().toISOString();
+  must(await db().from("settings").upsert([
+    { key: "ig_polling", value: on, updated_at: now },
+    ...(on ? [{ key: "ig_poll_since", value: now, updated_at: now }] : []),
+  ]));
+  revalidatePath("/settings/instagram");
+}
