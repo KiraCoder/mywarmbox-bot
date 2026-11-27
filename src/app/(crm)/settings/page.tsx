@@ -1,4 +1,4 @@
-import { getSettings, type Settings } from "@/lib/settings";
+import { BOT_MODELS, getSettings, type Settings } from "@/lib/settings";
 import { MODE } from "@/lib/labels";
 import { PageHeader, Section } from "@/components/ui";
 import { SaveButton } from "@/components/SaveButton";
@@ -49,6 +49,22 @@ export default async function SettingsPage() {
             <I s={s} name="away_until_text" label="Режим «Отпуск»: доставка начнётся с" hint="Например: «3 января». Бот предупредит клиентов до оформления." />
             <T s={s} name="custom_instructions" rows={4} label="Указания боту (акции, новости, особые правила)"
               hint="Пишите обычным языком. Например: «До 31.12 при заказе 2 боксов — открытка в подарок. На 8 марта предзаказ до 5 марта.»" />
+          </div>
+        </Section>
+
+        <Section title="Модель ИИ (качество и цена)">
+          <div className="card space-y-3">
+            <p className="text-[13px] text-text-2">Бот выбирает модель по языку переписки. Если ответы на каком-то языке хуже, чем хотелось бы, выберите модель умнее. Расход видно в «Аналитика → ИИ-бот».</p>
+            <label className="block"><span className="label">Русские чаты</span>
+              <select name="model_ru" defaultValue={s.model_ru} className="field">
+                {BOT_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </label>
+            <label className="block"><span className="label">Кыргызские чаты</span>
+              <select name="model_ky" defaultValue={s.model_ky} className="field">
+                {BOT_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </select>
+            </label>
           </div>
         </Section>
 

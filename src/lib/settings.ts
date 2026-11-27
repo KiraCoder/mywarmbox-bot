@@ -11,6 +11,12 @@ import type { RegionWarehouse, Warehouse } from "./warehouse";
  *  - off:     bot is silent; owner gets a WhatsApp ping about new chats
  */
 export type BotMode = "auto" | "consult" | "away" | "off";
+export type BotModel = "claude-haiku-5-5" | "claude-sonnet-5-5" | "claude-opus-5-5";
+export const BOT_MODELS: { id: BotModel; label: string }[] = [
+  { id: "claude-haiku-5-5", label: "Haiku 5.5 — самый дешёвый" },
+  { id: "claude-sonnet-5-5", label: "Sonnet 5.5 — баланс цены и качества" },
+  { id: "claude-opus-5-5", label: "Opus 5.5 — самый умный, дороже" },
+];
 
 export interface Settings {
   business_name: string;
@@ -41,6 +47,9 @@ export interface Settings {
   notify_handoffs: boolean;
   notify_low_stock: boolean;       // alert when a warehouse runs low after an order
   owner_takeover_hours: number;    // bot stays quiet this long after owner writes in a chat
+  // Claude model per chat language (cheaper model where quality is good enough)
+  model_ru: BotModel;
+  model_ky: BotModel;
   daily_report: boolean;
   weekly_report: boolean;
   wa_template_alert: string;       // approved template name with one {{1}} body variable
@@ -73,6 +82,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notify_handoffs: true,
   notify_low_stock: true,
   owner_takeover_hours: 12,
+  model_ru: "claude-haiku-5-5",
+  model_ky: "claude-sonnet-5-5",
   daily_report: true,
   weekly_report: true,
   wa_template_alert: "",

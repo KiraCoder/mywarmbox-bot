@@ -70,14 +70,17 @@ export async function runAgent(opts: {
 
   const ctx: ToolContext = { conversation, settings, sendImage: opts.sendImage, events: { orders: [], handedOff: false } };
   const texts: string[] = [];
-  const usage: AgentResult["usage"] = { model: env.anthropicModel, calls: 0, costUsd: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+  // Model by chat language (set in CRM → Настройки бота), unless BOT_MODEL forces one.
+  const model = env.botModelOverride ?? (conversation.language === "ky" ? settings.model_ky : settings.model_ru);
+  // Server-side refusal fallback exists for Opus 5.5 / Sonnet 5.5, not for Haiku 5.5.
+  const fallback = model === "claude-haiku-5-5" ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
+  const usage: AgentResult["usage"] = { model, calls: 0, costUsd: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const response = await anthropic().beta.messages.create({
-      model: env.anthropicModel,
+      model,
       max_tokens: 8000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      ...fallback,
       output_config: { effort: "medium" },
       system,
       tools: TOOLS,

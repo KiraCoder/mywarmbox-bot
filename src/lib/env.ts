@@ -16,7 +16,8 @@ export const env = {
   get cronSecret() { return opt("CRON_SECRET"); },
   get appUrl() { return (opt("APP_URL") ?? "").replace(/\/$/, ""); },
 
-  get anthropicModel() { return opt("BOT_MODEL") ?? "claude-opus-5-5"; },
+  /** Optional: force one model for every chat (otherwise chosen per language in CRM settings). */
+  get botModelOverride() { return opt("BOT_MODEL"); },
 
   graphVersion: process.env.META_GRAPH_VERSION || "v24.0",
   get metaVerifyToken() { return req("META_VERIFY_TOKEN"); },
