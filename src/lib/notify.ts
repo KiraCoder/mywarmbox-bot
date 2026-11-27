@@ -1,19 +1,28 @@
 import "server-only";
 import { getSettings } from "./settings";
+import { env } from "./env";
+import { sendPush } from "./push";
 import { isOutsideWindow, waSendTemplate, waSendText } from "./channels/whatsapp";
 
 /**
- * Send a message to the owner's personal WhatsApp from the business number.
- * Free-form text works only within 24h of the owner's last message to the business
- * number; otherwise we fall back to the approved alert template (if configured).
- * Tip: writing anything (e.g. "отчет") to the business number reopens the window.
+ * Tell the owner about something (new order, handoff, low stock, reports).
+ * Always sent as a push notification to the CRM app on her phone; tapping it opens `url`.
+ * Also sent to WhatsApp if WhatsApp is ever connected (WA_* variables + owner number).
  */
-export async function notifyOwner(text: string): Promise<boolean> {
+export async function notifyOwner(text: string, opts: { url?: string; title?: string; tag?: string } = {}): Promise<boolean> {
+  const lines = text.trim().split("\n").filter((l) => l.trim() !== "");
+  const title = opts.title ?? lines[0] ?? "MyWarmBox";
+  const body = (opts.title ? lines : lines.slice(1)).join("\n").slice(0, 400);
+  const pushed = await sendPush({ title, body, url: opts.url ?? "/", tag: opts.tag });
+
+  const whatsapp = await sendWhatsApp(text);
+  return pushed > 0 || whatsapp;
+}
+
+async function sendWhatsApp(text: string): Promise<boolean> {
+  if (!env.waToken || !env.waPhoneNumberId) return false;
   const s = await getSettings();
-  if (!s.owner_whatsapp) {
-    console.warn("[notify] owner_whatsapp is not set; skipping:", text.slice(0, 80));
-    return false;
-  }
+  if (!s.owner_whatsapp) return false;
   try {
     await waSendText(s.owner_whatsapp, text);
     return true;
@@ -23,11 +32,11 @@ export async function notifyOwner(text: string): Promise<boolean> {
         await waSendTemplate(s.owner_whatsapp, s.wa_template_alert, s.wa_template_lang || "ru", text);
         return true;
       } catch (e2) {
-        console.error("[notify] template failed", e2);
+        console.error("[notify] WhatsApp template failed", e2);
         return false;
       }
     }
-    console.error("[notify] failed", e);
+    console.error("[notify] WhatsApp failed", e);
     return false;
   }
 }

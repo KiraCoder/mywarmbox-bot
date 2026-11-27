@@ -76,7 +76,7 @@ export async function handleInbound(inb: Inbound): Promise<void> {
     await db().from("messages").update({ handled: true }).eq("id", inserted.id);
     const bucket = Math.floor(Date.now() / (6 * 3600_000));
     if (await firstTime(`offnotify:${conv.id}:${bucket}`)) {
-      await notifyOwner(`💬 Новое сообщение (бот выключен)\n${label(conv)}\n«${inb.text.slice(0, 300)}»`);
+      await notifyOwner(`💬 Новое сообщение (бот выключен)\n${label(conv)}\n«${inb.text.slice(0, 300)}»`, { url: `/chats/${conv.id}`, tag: `chat-${conv.id}` });
     }
     return;
   }

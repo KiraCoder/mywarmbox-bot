@@ -2,6 +2,7 @@ import { getSettings, type Settings } from "@/lib/settings";
 import { MODE } from "@/lib/labels";
 import { PageHeader, Section } from "@/components/ui";
 import { SaveButton } from "@/components/SaveButton";
+import { PushToggle } from "@/components/PushToggle";
 import { saveSettingsForm } from "../actions";
 
 type S = Settings;
@@ -32,6 +33,11 @@ export default async function SettingsPage() {
   return (
     <>
       <PageHeader title="Настройки бота" back="/more" />
+      <div className="card mb-2">
+        <p className="mb-2 font-semibold">Уведомления на телефон</p>
+        <p className="mb-3 text-[13px] text-text-2">Новые заказы, «нужен менеджер», остатки по складам и итоги дня/недели приходят уведомлением от этого приложения. Нажмите на уведомление — откроется нужный экран.</p>
+        <PushToggle publicKey={process.env.VAPID_PUBLIC_KEY ?? ""} />
+      </div>
       <form action={saveSettingsForm} className="pb-4">
         <Section title="Режим">
           <div className="card space-y-3">
@@ -88,9 +94,8 @@ export default async function SettingsPage() {
           </div>
         </Section>
 
-        <Section title="Уведомления в WhatsApp">
+        <Section title="Какие уведомления присылать">
           <div className="card space-y-3">
-            <I s={s} name="owner_whatsapp" label="Ваш личный WhatsApp (куда слать уведомления)" hint="С кодом страны, например 996555123456. Должен отличаться от номера магазина." />
             <div>
               <C s={s} name="notify_new_orders" label="Новый заказ" />
               <C s={s} name="notify_handoffs" label="Клиенту нужен менеджер" />
@@ -99,8 +104,13 @@ export default async function SettingsPage() {
               <C s={s} name="weekly_report" label="Итоги недели (воскресенье, 21:10)" />
             </div>
             <I s={s} name="owner_takeover_hours" type="number" label="Бот молчит в чате после вашего ответа, часов" />
-            <I s={s} name="wa_template_alert" label="Шаблон WhatsApp для уведомлений (необязательно)"
-              hint="Название одобренного шаблона с одной переменной {{1}}. Нужен, если вы не писали на номер магазина больше 24 ч. Проще: раз в день отправьте боту «отчет»." />
+            <details>
+              <summary className="cursor-pointer text-[14px] text-text-2">WhatsApp (если подключите позже)</summary>
+              <div className="mt-3 space-y-3">
+                <I s={s} name="owner_whatsapp" label="Ваш личный WhatsApp для уведомлений" hint="С кодом страны, например 996555123456. Работает только после подключения WhatsApp Business API." />
+                <I s={s} name="wa_template_alert" label="Шаблон WhatsApp для уведомлений (необязательно)" />
+              </div>
+            </details>
           </div>
         </Section>
 

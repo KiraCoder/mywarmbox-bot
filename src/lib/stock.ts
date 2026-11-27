@@ -19,5 +19,5 @@ export async function alertLowStockAfterOrder(orderId: number, warehouse: Wareho
   const low = rows.filter((r) => r.stock <= r.products.low_stock_threshold);
   if (!low.length) return;
   const lines = low.map((r) => `• ${r.products.name}: ${r.stock === 0 ? "закончился ❌" : `осталось ${r.stock} шт`}`);
-  await notifyOwner(`⚠️ Склад ${WAREHOUSE_LABEL[warehouse]}: заканчивается\n${lines.join("\n")}\n\nПополните в CRM → Товары → «Приход».`);
+  await notifyOwner(`⚠️ Склад ${WAREHOUSE_LABEL[warehouse]}: заканчивается\n${lines.join("\n")}`, { url: "/products", tag: `stock-${warehouse}` });
 }

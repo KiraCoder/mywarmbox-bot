@@ -177,7 +177,7 @@ export async function runTool(name: string, input: any, ctx: ToolContext): Promi
       ctx.events.handedOff = true;
       if (ctx.settings.notify_handoffs) {
         const label = { order_to_confirm: "🛒 Заказ на подтверждение", complaint: "⚠️ Жалоба", custom_request: "✨ Индивидуальный запрос", wants_human: "🙋 Клиент просит менеджера", other: "💬 Нужен менеджер" }[input.reason as string] ?? "💬 Нужен менеджер";
-        await notifyOwner(`${label}\n${who(ctx.conversation)}\n\n${input.summary}\n\nБот на паузе в этом чате ${ctx.settings.owner_takeover_hours} ч.${link(ctx.conversation)}`);
+        await notifyOwner(`${label}\n${who(ctx.conversation)}\n\n${input.summary}\n\nБот на паузе в этом чате ${ctx.settings.owner_takeover_hours} ч.${link(ctx.conversation)}`, { url: `/chats/${ctx.conversation.id}`, tag: `chat-${ctx.conversation.id}` });
       }
       return "Handed off. The bot is paused in this chat. Tell the customer a manager will reply soon.";
     }
@@ -237,7 +237,7 @@ async function createOrderTool(input: any, ctx: ToolContext): Promise<string> {
 
   const order = data as Order;
   ctx.events.orders.push(order);
-  if (s.notify_new_orders) await notifyOwner(orderAlert(order, input, c, products));
+  if (s.notify_new_orders) await notifyOwner(orderAlert(order, input, c, products), { url: `/orders/${order.id}`, tag: `order-${order.id}` });
   await alertLowStockAfterOrder(order.id, warehouse, s);
   return JSON.stringify({
     created: true,

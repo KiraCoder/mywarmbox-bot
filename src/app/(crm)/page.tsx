@@ -30,7 +30,7 @@ export default async function Dashboard() {
     <>
       <header className="mb-4 flex items-center justify-between">
         <div>
-          <p className="text-[13px] text-text-2">{formatDateRu(today)}</p>
+          <p className="text-[13px] text-text-2">{formatDateRu(today)} · <Link href="/report" className="font-semibold text-accent">итоги дня</Link></p>
           <h1 className="h1">{settings.business_name}</h1>
         </div>
         <Link href="/orders/new" className="btn-primary !px-3 !py-2 text-[14px]">+ Заказ</Link>
