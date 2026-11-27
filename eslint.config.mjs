@@ -5,6 +5,15 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    // Meta webhook payloads and Claude tool inputs are external JSON, validated at runtime.
+    files: ["src/lib/channels/**", "src/lib/bot/tools.ts"],
+    rules: { "@typescript-eslint/no-explicit-any": "off" },
+  },
+  {
+    // Product photos come from Supabase Storage; next/image adds nothing for these thumbnails.
+    rules: { "@next/next/no-img-element": "off" },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

@@ -1,0 +1,33 @@
+import { after } from "next/server";
+import { env } from "@/lib/env";
+import { verifyMetaSignature } from "@/lib/channels/meta";
+import { parseInstagramWebhook } from "@/lib/channels/instagram";
+import { handleInbound, handleOwnerEcho } from "@/lib/bot/pipeline";
+import { verifyChallenge } from "@/lib/webhook";
+
+export const maxDuration = 120;
+
+export const GET = (req: Request) => verifyChallenge(req);
+
+export async function POST(req: Request) {
+  const raw = await req.text();
+  if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), env.igAppSecret)) {
+    return new Response("Bad signature", { status: 401 });
+  }
+  const events = parseInstagramWebhook(JSON.parse(raw));
+  // Answer Meta immediately; do the work after the response is sent.
+  after(async () => {
+    await Promise.all(events.map(async (ev) => {
+      try {
+        if (ev.kind === "echo") await handleOwnerEcho("instagram", ev.customerId, ev.mid, ev.text);
+        else await handleInbound({
+          channel: "instagram", externalId: ev.customerId, messageId: ev.mid, text: ev.text,
+          media: ev.images.map((url) => ({ type: "image" as const, url })),
+        });
+      } catch (e) {
+        console.error("[instagram webhook]", e);
+      }
+    }));
+  });
+  return new Response("EVENT_RECEIVED", { status: 200 });
+}

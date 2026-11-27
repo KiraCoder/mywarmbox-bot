@@ -1,26 +1,90 @@
 @import "tailwindcss";
 
+/* Design tokens. Light by default, dark follows the phone's setting. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+  --bg: #faf6f1;
+  --surface: #ffffff;
+  --surface-2: #f3ece4;
+  --border: #e7ddd2;
+  --text: #2a211b;
+  --text-2: #6f6259;
+  --accent: #b4532a;
+  --accent-ink: #ffffff;
+  --accent-soft: #f6e3d8;
+  --good: #1f7a3a;
+  --good-soft: #e1f2e6;
+  --warn: #9a6200;
+  --warn-soft: #fbefd5;
+  --bad: #b42318;
+  --bad-soft: #fde4e1;
+  /* chart series (validated: see dataviz palette) */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --grid: #ece5dd;
 }
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    color-scheme: dark;
+    --bg: #161210;
+    --surface: #211b18;
+    --surface-2: #2b2420;
+    --border: #3a312b;
+    --text: #f3ece6;
+    --text-2: #b5a79c;
+    --accent: #e07a4b;
+    --accent-ink: #1a0f0a;
+    --accent-soft: #3d261b;
+    --good: #5fcf7f;
+    --good-soft: #17301f;
+    --warn: #e8b04a;
+    --warn-soft: #362a12;
+    --bad: #ff8a7d;
+    --bad-soft: #3a1c19;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --grid: #332b26;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --font-sans: ui-sans-serif, -apple-system, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
 }
+
+html, body { background: var(--bg); color: var(--text); }
+body {
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+/* 16px inputs stop iOS Safari from zooming in on focus */
+input, select, textarea { font-size: 16px; }
+
+@utility card { @apply rounded-2xl border border-border bg-surface p-4; }
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-[15px] font-semibold active:scale-[0.98] transition disabled:opacity-50; }
+@utility btn-primary { @apply btn bg-accent text-accent-ink; }
+@utility btn-ghost { @apply btn bg-surface-2 text-text; }
+@utility btn-danger { @apply btn bg-bad-soft text-bad; }
+@utility field { @apply block w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-text outline-none focus:border-accent; }
+@utility label { @apply mb-1 block text-[13px] font-medium text-text-2; }
+@utility chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+@utility h1 { @apply text-[22px] font-bold tracking-tight; }
+@utility h2 { @apply text-[15px] font-semibold text-text-2 uppercase tracking-wide; }
+@utility muted { @apply text-text-2; }
+@utility tabnum { font-variant-numeric: tabular-nums; }
