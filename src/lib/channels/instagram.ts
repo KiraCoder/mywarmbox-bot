@@ -256,6 +256,8 @@ export function parseInstagramWebhook(body: any): IgInbound[] {
     // use entry.changes[] with field "messages". Accept both.
     const events = [
       ...(entry.messaging ?? []),
+      // When another app is the "primary receiver" of the inbox, Meta sends DMs to us as standby.
+      ...(entry.standby ?? []),
       ...(entry.changes ?? []).filter((c: any) => c?.field === "messages" && c.value).map((c: any) => c.value),
     ];
     for (const ev of events) {
