@@ -270,3 +270,14 @@ revoke execute on function acquire_conversation_lock(uuid, int) from public, ano
 -- Public bucket for product photos (the bot sends these URLs to customers).
 insert into storage.buckets (id, name, public) values ('products', 'products', true)
 on conflict (id) do nothing;
+
+-- Newer Supabase projects grant no table access by default, not even to service_role.
+-- Only the server (service_role) may touch the data; browsers (anon/authenticated) get nothing.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+grant execute on function create_order(jsonb), cancel_order(bigint), adjust_stock(uuid, int, text, text), acquire_conversation_lock(uuid, int) to service_role;
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+alter default privileges in schema public grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to service_role;
