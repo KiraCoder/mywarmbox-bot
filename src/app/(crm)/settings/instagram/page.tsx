@@ -1,0 +1,55 @@
+import { db } from "@/lib/db";
+import { igDiagnose } from "@/lib/channels/instagram";
+import { formatDateTimeRu } from "@/lib/time";
+import { PageHeader, Section } from "@/components/ui";
+import { SubscribeButton } from "@/components/SubscribeButton";
+import { saveInstagramIds } from "./actions";
+
+export const dynamic = "force-dynamic";
+
+export default async function InstagramPage() {
+  const [diag, last, lastMsg] = await Promise.all([
+    igDiagnose(),
+    db().from("settings").select("value").eq("key", "ig_last_webhook").maybeSingle(),
+    db().from("messages").select("created_at, conversations!inner(channel)").eq("role", "customer").eq("conversations.channel", "instagram").order("id", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const hook = last.data?.value as { at: string; status: string } | undefined;
+
+  return (
+    <>
+      <PageHeader title="Подключение Instagram" back="/more" />
+      <p className="mb-3 text-[13px] text-text-2">Проверка связи бота с Instagram прямо на сервере. Если что-то красное — отправьте скриншот этой страницы разработчику.</p>
+
+      <div className="card space-y-2 text-[14px]">
+        {diag.steps.map((s) => (
+          <div key={s.name} className="flex gap-2">
+            <span className={s.ok ? "text-good" : "text-bad"}>{s.ok ? "✓" : "✗"}</span>
+            <div className="min-w-0"><div className="font-semibold">{s.name}</div><div className="break-words text-text-2">{s.detail}</div></div>
+          </div>
+        ))}
+      </div>
+
+      <Section title="Вебхуки (сообщения от Meta)">
+        <div className="card space-y-1 text-[14px]">
+          <div>Последний вызов от Meta: {hook ? <b>{formatDateTimeRu(hook.at)} · {hook.status === "ok" ? "подпись верна ✓" : "НЕВЕРНАЯ ПОДПИСЬ ✗ (проверьте IG_APP_SECRET = App Secret из App settings → Basic)"}</b> : <b className="text-bad">ещё не было</b>}</div>
+          <div>Последнее сообщение клиента в базе: {lastMsg.data ? <b>{formatDateTimeRu(lastMsg.data.created_at as string)}</b> : <b>нет</b>}</div>
+        </div>
+      </Section>
+
+      <Section title="Подписка">
+        <div className="card space-y-2">
+          <p className="text-[13px] text-text-2">Подписывает страницу и Instagram-аккаунт на сообщения для приложения бота. Нажмите один раз после настройки вебхука в Meta.</p>
+          <SubscribeButton />
+        </div>
+      </Section>
+
+      <Section title="ID вручную (если не найдены)">
+        <form action={saveInstagramIds} className="card grid gap-3">
+          <label><span className="label">Facebook Page ID</span><input name="ig_page_id" inputMode="numeric" defaultValue={diag.ctx?.pageId ?? ""} className="field" /></label>
+          <label><span className="label">Instagram account ID</span><input name="ig_account_id" inputMode="numeric" defaultValue={diag.ctx?.igId ?? ""} className="field" /></label>
+          <button className="btn-ghost">Сохранить ID</button>
+        </form>
+      </Section>
+    </>
+  );
+}

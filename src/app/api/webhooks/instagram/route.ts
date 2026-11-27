@@ -4,6 +4,11 @@ import { verifyMetaSignature } from "@/lib/channels/meta";
 import { parseInstagramWebhook } from "@/lib/channels/instagram";
 import { handleInbound, handleOwnerEcho } from "@/lib/bot/pipeline";
 import { verifyChallenge } from "@/lib/webhook";
+import { db } from "@/lib/db";
+
+async function recordWebhook(status: "ok" | "bad_signature") {
+  await db().from("settings").upsert({ key: "ig_last_webhook", value: { at: new Date().toISOString(), status }, updated_at: new Date().toISOString() });
+}
 
 export const maxDuration = 120;
 
@@ -11,9 +16,10 @@ export const GET = (req: Request) => verifyChallenge(req);
 
 export async function POST(req: Request) {
   const raw = await req.text();
-  if (!verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), env.igAppSecret)) {
-    return new Response("Bad signature", { status: 401 });
-  }
+  const signed = verifyMetaSignature(raw, req.headers.get("x-hub-signature-256"), env.igAppSecret);
+  // Remember the last delivery for the CRM diagnostics screen (Ещё → Instagram).
+  after(() => recordWebhook(signed ? "ok" : "bad_signature").catch(() => {}));
+  if (!signed) return new Response("Bad signature", { status: 401 });
   const events = parseInstagramWebhook(JSON.parse(raw));
   // Answer Meta immediately; do the work after the response is sent.
   after(async () => {

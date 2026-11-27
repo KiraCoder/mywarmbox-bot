@@ -1,14 +1,25 @@
 import "server-only";
 import { db } from "../db";
 import { env } from "../env";
-import { metaFetch, splitMessage } from "./meta";
+import { MetaApiError, metaFetch, splitMessage } from "./meta";
 
-// Instagram API with Instagram Login (no Facebook Page needed).
-const base = () => `https://graph.instagram.com/${env.graphVersion}`;
+/**
+ * Two ways Meta connects Instagram DMs, picked automatically from the token:
+ *
+ *  - "instagram_login": older apps. Token starts with "IG…", host graph.instagram.com,
+ *    send with POST /me/messages. Token expires after 60 days and is refreshed by cron.
+ *  - "unified": apps created since late 2026 ("API setup with Unified login" /
+ *    Facebook Login for Business). Token is a never-expiring business system-user token
+ *    ("EAA…"), host graph.facebook.com, messages go through the Facebook Page linked to
+ *    the Instagram account (POST /{page-id}/messages with the Page token).
+ *
+ * Incoming webhooks have the same shape in both modes.
+ */
+export type IgMode = "instagram_login" | "unified";
 
 let cached: { value: string; at: number } | null = null;
 
-/** The refreshed token lives in the settings table; IG_ACCESS_TOKEN is the first one. */
+/** The refreshed token (instagram_login) lives in the settings table; IG_ACCESS_TOKEN is the first one. */
 async function token(): Promise<string> {
   if (cached && Date.now() - cached.at < 10 * 60_000) return cached.value;
   const { data } = await db().from("settings").select("value").eq("key", "ig_access_token").maybeSingle();
@@ -18,42 +29,213 @@ async function token(): Promise<string> {
   return t;
 }
 
+export function modeOf(t: string): IgMode {
+  return t.startsWith("IG") ? "instagram_login" : "unified";
+}
+
+const igBase = () => `https://graph.instagram.com/${env.graphVersion}`;
+const fbBase = () => `https://graph.facebook.com/${env.graphVersion}`;
+
+// ── Unified login: find the Page linked to the shop's Instagram and its Page token ──
+export interface UnifiedContext {
+  pageId: string | null;
+  pageToken: string | null;
+  igId: string | null;
+  igUsername: string | null;
+}
+
+let ctxCache: { value: UnifiedContext; at: number } | null = null;
+
+/**
+ * Resolve the Page and Instagram account the system-user token can act for.
+ * IDs saved from the CRM diagnostics screen (settings ig_page_id / ig_account_id) win.
+ */
+export async function unifiedContext(force = false): Promise<UnifiedContext> {
+  if (!force && ctxCache && Date.now() - ctxCache.at < 30 * 60_000) return ctxCache.value;
+  const t = await token();
+  const saved = await db().from("settings").select("key,value").in("key", ["ig_page_id", "ig_account_id"]);
+  const savedMap = new Map((saved.data ?? []).map((r) => [r.key as string, String(r.value)]));
+  const ctx: UnifiedContext = { pageId: savedMap.get("ig_page_id") ?? null, pageToken: null, igId: savedMap.get("ig_account_id") ?? null, igUsername: null };
+
+  try {
+    const r = await metaFetch(`${fbBase()}/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=50`, t);
+    const pages: any[] = r.data ?? [];
+    const page = pages.find((p) => ctx.pageId ? p.id === ctx.pageId : ctx.igId ? p.instagram_business_account?.id === ctx.igId : p.instagram_business_account)
+      ?? pages[0];
+    if (page) {
+      ctx.pageId ??= page.id;
+      ctx.pageToken = page.access_token ?? null;
+      ctx.igId ??= page.instagram_business_account?.id ?? null;
+      ctx.igUsername = page.instagram_business_account?.username ?? null;
+    }
+  } catch (e) {
+    console.warn("[instagram] /me/accounts failed:", (e as Error).message);
+  }
+  if (ctx.pageId && !ctx.pageToken) {
+    try {
+      const r = await metaFetch(`${fbBase()}/${ctx.pageId}?fields=access_token,instagram_business_account{id,username}`, t);
+      ctx.pageToken = r.access_token ?? null;
+      ctx.igId ??= r.instagram_business_account?.id ?? null;
+      ctx.igUsername ??= r.instagram_business_account?.username ?? null;
+    } catch (e) {
+      console.warn("[instagram] page token lookup failed:", (e as Error).message);
+    }
+  }
+  ctxCache = { value: ctx, at: Date.now() };
+  return ctx;
+}
+
+/** Ordered list of (url, token) pairs to try when sending, for the current mode. */
+async function sendTargets(): Promise<{ url: string; token: string; label: string }[]> {
+  const t = await token();
+  if (modeOf(t) === "instagram_login") return [{ url: `${igBase()}/me/messages`, token: t, label: "ig/me" }];
+  const c = await unifiedContext();
+  const out: { url: string; token: string; label: string }[] = [];
+  if (c.pageId && c.pageToken) out.push({ url: `${fbBase()}/${c.pageId}/messages`, token: c.pageToken, label: "page token" });
+  if (c.pageId) out.push({ url: `${fbBase()}/${c.pageId}/messages`, token: t, label: "page id + system token" });
+  if (c.igId) out.push({ url: `${fbBase()}/${c.igId}/messages`, token: t, label: "ig id + system token" });
+  out.push({ url: `${fbBase()}/me/messages`, token: c.pageToken ?? t, label: "me" });
+  return out;
+}
+
+let workingTarget: string | null = null;
+
+async function sendPayload(payload: unknown): Promise<string[]> {
+  const targets = await sendTargets();
+  // Try the target that worked last time first.
+  targets.sort((a, b) => Number(b.label === workingTarget) - Number(a.label === workingTarget));
+  let lastErr: unknown;
+  for (const tg of targets) {
+    try {
+      const r = await metaFetch(tg.url, tg.token, payload);
+      workingTarget = tg.label;
+      return r.message_id ? [r.message_id] : [];
+    } catch (e) {
+      lastErr = e;
+      // A policy refusal (e.g. outside the 24h window) is the same for every target.
+      if (e instanceof MetaApiError && (e.code === 10 || e.code === 551 || e.code === 2018278)) throw e;
+    }
+  }
+  throw lastErr ?? new Error("No Instagram send target available");
+}
+
 /** Send a text DM. Returns the platform message ids. Instagram allows 1000 chars per message. */
 export async function igSendText(recipientId: string, text: string): Promise<string[]> {
   const ids: string[] = [];
   for (const part of splitMessage(text, 950)) {
-    const r = await metaFetch(`${base()}/me/messages`, await token(), { recipient: { id: recipientId }, message: { text: part } });
-    if (r.message_id) ids.push(r.message_id);
+    ids.push(...(await sendPayload({ recipient: { id: recipientId }, message: { text: part } })));
   }
   return ids;
 }
 
 export async function igSendImage(recipientId: string, url: string): Promise<string[]> {
-  const r = await metaFetch(`${base()}/me/messages`, await token(), {
-    recipient: { id: recipientId },
-    message: { attachment: { type: "image", payload: { url } } },
-  });
-  return r.message_id ? [r.message_id] : [];
+  return sendPayload({ recipient: { id: recipientId }, message: { attachment: { type: "image", payload: { url } } } });
 }
 
 /** Look up a customer's @username and name (best effort). */
 export async function igProfile(igsid: string): Promise<{ username?: string; name?: string }> {
   try {
-    return await metaFetch(`${base()}/${igsid}?fields=username,name`, await token());
+    const t = await token();
+    if (modeOf(t) === "instagram_login") return await metaFetch(`${igBase()}/${igsid}?fields=username,name`, t);
+    const c = await unifiedContext();
+    return await metaFetch(`${fbBase()}/${igsid}?fields=username,name`, c.pageToken ?? t);
   } catch {
     return {};
   }
 }
 
-/** Long-lived Instagram tokens last 60 days; refreshing extends them. */
-export async function igRefreshToken(): Promise<{ expires_in: number }> {
-  const url = `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(await token())}`;
+/** Instagram-login tokens last 60 days; refreshing extends them. System-user tokens never expire. */
+export async function igRefreshToken(): Promise<{ expires_in: number | null; skipped?: string }> {
+  const t = await token();
+  if (modeOf(t) === "unified") return { expires_in: null, skipped: "system user token does not expire" };
+  const url = `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(t)}`;
   const res = await fetch(url);
   const json = await res.json();
   if (!res.ok || !json.access_token) throw new Error(json?.error?.message ?? "refresh failed");
   await db().from("settings").upsert({ key: "ig_access_token", value: json.access_token, updated_at: new Date().toISOString() });
   cached = { value: json.access_token, at: Date.now() };
   return { expires_in: json.expires_in };
+}
+
+// ── Diagnostics for the CRM "Instagram connection" screen ──────────────────────
+export interface DiagStep { name: string; ok: boolean; detail: string }
+
+/** Run read-only checks against Meta and report what works. Never returns tokens. */
+export async function igDiagnose(): Promise<{ mode: IgMode | null; steps: DiagStep[]; ctx: UnifiedContext | null }> {
+  const steps: DiagStep[] = [];
+  let t: string;
+  try { t = await token(); } catch (e) {
+    return { mode: null, steps: [{ name: "Токен IG_ACCESS_TOKEN", ok: false, detail: (e as Error).message }], ctx: null };
+  }
+  const mode = modeOf(t);
+  steps.push({ name: "Тип подключения", ok: true, detail: mode === "unified" ? "Unified login (graph.facebook.com, бессрочный токен)" : "Instagram login (graph.instagram.com)" });
+  const run = async (name: string, fn: () => Promise<string>) => {
+    try { steps.push({ name, ok: true, detail: await fn() }); } catch (e) { steps.push({ name, ok: false, detail: (e as Error).message }); }
+  };
+
+  if (mode === "instagram_login") {
+    await run("Аккаунт Instagram", async () => {
+      const r = await metaFetch(`${igBase()}/me?fields=user_id,username`, t);
+      return `@${r.username} (id ${r.user_id})`;
+    });
+    return { mode, steps, ctx: null };
+  }
+
+  await run("Токен (кто это)", async () => { const r = await metaFetch(`${fbBase()}/me?fields=id,name`, t); return `${r.name} (id ${r.id})`; });
+  await run("Разрешения токена", async () => {
+    const r = await metaFetch(`${fbBase()}/me/permissions`, t);
+    const granted = (r.data ?? []).filter((p: any) => p.status === "granted").map((p: any) => p.permission);
+    return granted.length ? granted.join(", ") : "список пуст";
+  });
+  await run("Страницы Facebook (me/accounts)", async () => {
+    const r = await metaFetch(`${fbBase()}/me/accounts?fields=id,name,instagram_business_account{id,username}`, t);
+    const list = (r.data ?? []).map((p: any) => `${p.name} (page ${p.id}${p.instagram_business_account ? `, IG @${p.instagram_business_account.username} ${p.instagram_business_account.id}` : ", без IG"})`);
+    if (!list.length) throw new Error("Токен не видит ни одной страницы");
+    return list.join("; ");
+  });
+  await run("Instagram-аккаунты (me/assigned_instagram_accounts)", async () => {
+    const r = await metaFetch(`${fbBase()}/me/assigned_instagram_accounts`, t);
+    const list = (r.data ?? []).map((a: any) => a.username ? `@${a.username} (${a.id})` : a.id);
+    return list.length ? list.join(", ") : "пусто";
+  });
+  const ctx = await unifiedContext(true);
+  steps.push({ name: "Найдено", ok: Boolean(ctx.pageId && ctx.igId), detail: `page: ${ctx.pageId ?? "—"} · IG: ${ctx.igId ?? "—"}${ctx.igUsername ? ` (@${ctx.igUsername})` : ""} · page token: ${ctx.pageToken ? "есть" : "нет"}` });
+  if (ctx.pageId) {
+    await run("Подписка страницы на вебхуки", async () => {
+      const r = await metaFetch(`${fbBase()}/${ctx.pageId}/subscribed_apps`, ctx.pageToken ?? t);
+      const apps = (r.data ?? []).map((a: any) => `${a.name ?? a.id}: ${(a.subscribed_fields ?? []).join(", ") || "—"}`);
+      return apps.length ? apps.join("; ") : "не подписана";
+    });
+  }
+  return { mode, steps, ctx };
+}
+
+/** Subscribe the Page (and the Instagram account) to message webhooks for this app. */
+export async function igSubscribeWebhooks(): Promise<DiagStep[]> {
+  const t = await token();
+  const steps: DiagStep[] = [];
+  if (modeOf(t) === "instagram_login") {
+    try {
+      await metaFetch(`${igBase()}/me/subscribed_apps?subscribed_fields=messages`, t, {});
+      steps.push({ name: "Instagram: подписка на messages", ok: true, detail: "готово" });
+    } catch (e) { steps.push({ name: "Instagram: подписка на messages", ok: false, detail: (e as Error).message }); }
+    return steps;
+  }
+  const c = await unifiedContext(true);
+  if (c.pageId) {
+    try {
+      await metaFetch(`${fbBase()}/${c.pageId}/subscribed_apps?subscribed_fields=messages,messaging_postbacks`, c.pageToken ?? t, {});
+      steps.push({ name: "Страница: подписка на messages", ok: true, detail: "готово" });
+    } catch (e) { steps.push({ name: "Страница: подписка на messages", ok: false, detail: (e as Error).message }); }
+  }
+  if (c.igId) {
+    try {
+      await metaFetch(`${fbBase()}/${c.igId}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,message_reactions`, t, {});
+      steps.push({ name: "Instagram: подписка на messages", ok: true, detail: "готово" });
+    } catch (e) { steps.push({ name: "Instagram: подписка на messages", ok: false, detail: (e as Error).message }); }
+  }
+  if (!c.pageId && !c.igId) steps.push({ name: "Подписка", ok: false, detail: "Не найдены страница и Instagram-аккаунт. Укажите их ID ниже." });
+  return steps;
 }
 
 export interface IgInbound {
@@ -65,7 +247,7 @@ export interface IgInbound {
   timestamp: number;
 }
 
-/** Parse an Instagram webhook body into simple events. */
+/** Parse an Instagram webhook body into simple events (same shape in both modes). */
 export function parseInstagramWebhook(body: any): IgInbound[] {
   const out: IgInbound[] = [];
   for (const entry of body?.entry ?? []) {

@@ -6,6 +6,7 @@ const ITEMS = [
   { href: "/analytics", title: "Аналитика", sub: "Продажи, прибыль, реклама, каналы за любой период" },
   { href: "/expenses", title: "Расходы", sub: "Реклама в Instagram, упаковка, доставка и др." },
   { href: "/settings", title: "Настройки бота", sub: "Доставка, оплата, акции, режим, уведомления" },
+  { href: "/settings/instagram", title: "Подключение Instagram", sub: "Проверка связи с Meta и подписка на сообщения" },
 ];
 
 export default function MorePage() {

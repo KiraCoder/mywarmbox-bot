@@ -104,6 +104,47 @@ When adding a variable that already exists, edit it instead of creating a duplic
 7. If Meta says `instagram_business_manage_messages` needs App Review / Advanced Access, don't
    submit anything yet. Report it to the human.
 
+## Part 2B: Instagram with "Unified login" (new Meta apps since late 2026). Do this if Part 2's option is missing
+
+Meta no longer offers "API setup with Instagram login" to new apps. The bot server supports the new
+"Unified login" (Facebook Login for Business + business system-user token, graph.facebook.com).
+It detects the mode from the token automatically (tokens starting with `EAA` = Unified login).
+
+1. **Vercel variables** (Production + Preview, Sensitive). The owner pastes the values herself:
+   - `IG_ACCESS_TOKEN` = the never-expiring **System User token** for app `MyWarmBox Bot`.
+   - `IG_APP_SECRET` = the **Facebook App Secret** (App settings → Basic → App secret). Meta signs
+     Instagram webhooks with it.
+2. **Token permissions.** Regenerate the System User token (Business settings → System users →
+   `mywarmbox-bot` → Generate new token → app `MyWarmBox Bot`, never expires) and tick every one of
+   these that is offered: `instagram_basic`, `instagram_manage_messages`, `pages_show_list`,
+   `pages_messaging`, `pages_manage_metadata`, `business_management`.
+   If the `pages_*` or `business_management` ones are not in the list: open the app → **Facebook Login
+   for Business → Configurations → Edit** the "Instagram API (Unified login)" configuration (or the
+   app's **Use cases → Customize**) and add them there, then generate the token again.
+   Make sure the system user has the **Facebook Page** linked to @mywarmbox.kg assigned with
+   **Messages** (or full control), and the Instagram account with **Messages**.
+3. **Redeploy** (see "Redeploy" below).
+4. **Webhook**: Use cases → Instagram → API setup with Unified login → **Configure webhooks**:
+   - Callback URL `https://mywarmbox-nuraalys-projects.vercel.app/api/webhooks/instagram`
+   - Verify token = value of `META_VERIFY_TOKEN` from Vercel → **Verify and save**
+   - Subscribe the field **`messages`** (and `messaging_postbacks` if listed).
+5. **Subscribe the account from the CRM**: the owner opens the CRM → **Ещё → Подключение Instagram**
+   → presses **«Подписать на сообщения»**. The page shows green ✓ / red ✗ checks with Meta's exact
+   error text. If the Page / Instagram IDs are "—", fill them in the form at the bottom
+   (Page ID from the Facebook Page's About section; Instagram ID `17841465379859296`) and save.
+6. On the phone: Instagram → Settings → Messages and story replies → Message controls →
+   Connected tools → **Allow access to messages = ON**.
+7. **Test** from an Instagram account that is an **Instagram tester** of the app (roles → Instagram
+   testers; the tester accepts the invite in Instagram → Settings → Apps and websites).
+   While the app has only Standard Access, Meta delivers DMs only from people with a role on the app.
+8. **Real customers** need **Advanced Access** for `instagram_manage_messages` (and the `pages_*`
+   permissions used): App Review → Permissions and features → Request advanced access. Meta
+   usually requires **Business Verification** of the portfolio first (Business settings → Security
+   Center → Start verification) and a screen recording of the bot answering a tester's DM. Prepare
+   it and show the human before submitting anything.
+9. Report: the CRM diagnostics screen results (copy the text, no tokens), and what Meta says about
+   access levels.
+
 ## Part 3: WhatsApp (keep the WhatsApp Business app working!)
 
 1. In the app dashboard: **Add product → WhatsApp → Set up**. If asked for a business portfolio,
