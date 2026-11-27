@@ -84,6 +84,7 @@ create table if not exists orders (
   cancelled_at     timestamptz
 );
 create index if not exists orders_created_idx on orders (created_at);
+create index if not exists orders_conversation_idx on orders (conversation_id);
 
 create table if not exists order_items (
   id           bigint generated always as identity primary key,
@@ -94,6 +95,8 @@ create table if not exists order_items (
   unit_price   numeric(12,2) not null,
   unit_cost    numeric(12,2) not null
 );
+create index if not exists order_items_order_idx on order_items (order_id);
+create index if not exists order_items_product_idx on order_items (product_id);
 
 create table if not exists stock_movements (
   id         bigint generated always as identity primary key,
@@ -104,6 +107,8 @@ create table if not exists stock_movements (
   note       text,
   created_at timestamptz not null default now()
 );
+create index if not exists stock_movements_product_idx on stock_movements (product_id);
+create index if not exists stock_movements_order_idx on stock_movements (order_id);
 
 -- ───────────────────────── Expenses ─────────────────────────
 create table if not exists expenses (
@@ -261,3 +266,7 @@ revoke execute on function create_order(jsonb) from public, anon, authenticated;
 revoke execute on function cancel_order(bigint) from public, anon, authenticated;
 revoke execute on function adjust_stock(uuid, int, text, text) from public, anon, authenticated;
 revoke execute on function acquire_conversation_lock(uuid, int) from public, anon, authenticated;
+
+-- Public bucket for product photos (the bot sends these URLs to customers).
+insert into storage.buckets (id, name, public) values ('products', 'products', true)
+on conflict (id) do nothing;

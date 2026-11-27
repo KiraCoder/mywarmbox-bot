@@ -32,10 +32,9 @@ What this system does:
 
 ## 1. Database (Supabase)
 
-1. Create a project at https://supabase.com (region **Frankfurt / eu-central-1**).
-2. **SQL Editor** → paste the whole file `supabase/migrations/0001_init.sql` → **Run**.
-3. **Storage** → **New bucket** → name `products` → turn **Public bucket** on (product photos).
-4. **Project Settings → API**: copy the **Project URL** and the **service_role** key (keep it secret).
+1. Create a project at https://supabase.com (any region close to Kyrgyzstan, e.g. **Singapore** or **Frankfurt**).
+2. **SQL Editor** → paste the whole file `supabase/migrations/0001_init.sql` → **Run** (this also creates the public `products` photo bucket).
+3. **Project Settings → API**: copy the **Project URL** and the **service_role** key (keep it secret).
 
 ## 2. Claude API key
 
@@ -45,7 +44,7 @@ What this system does:
 ## 3. Deploy the website (Vercel)
 
 1. https://vercel.com → **Add New → Project** → import this GitHub repository.
-2. **Settings → Functions → Region**: **Frankfurt (fra1)**, next to the database.
+2. The function region is set in `vercel.json` (`sin1`, Singapore). If the database is in another region, change it to the nearest Vercel region (e.g. `fra1` for Frankfurt).
 3. **Settings → Environment Variables**: add everything from `.env.example`:
    - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
    - `ADMIN_PASSWORD`: the CRM login password
