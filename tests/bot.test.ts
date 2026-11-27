@@ -106,6 +106,18 @@ describe("webhook parsing", () => {
     expect(ev[0]).toMatchObject({ kind: "message", customerId: "C1", mid: "m1", text: "Привет", images: ["https://img"] });
     expect(ev[1]).toMatchObject({ kind: "echo", customerId: "C1", mid: "m2" });
   });
+  it("parses Instagram 'changes' deliveries and ignores Meta's sample payload", () => {
+    const ev = parseInstagramWebhook({
+      object: "instagram",
+      entry: [{ id: "17841465379859296", changes: [
+        { field: "messages", value: { sender: { id: "C9" }, recipient: { id: "17841465379859296" }, timestamp: "1", message: { mid: "m9", text: "Салам" } } },
+        { field: "messages", value: { sender: { id: "12334" }, recipient: { id: "23245" }, timestamp: "1", message: { mid: "random_mid", text: "random_text" } } },
+        { field: "comments", value: { text: "nice" } },
+      ] }],
+    });
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ kind: "message", customerId: "C9", text: "Салам" });
+  });
   it("parses WhatsApp messages and Business-app echoes", () => {
     const ev = parseWhatsAppWebhook({
       entry: [{ changes: [

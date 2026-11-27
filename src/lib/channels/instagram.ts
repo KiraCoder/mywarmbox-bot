@@ -252,7 +252,15 @@ export function parseInstagramWebhook(body: any): IgInbound[] {
   const out: IgInbound[] = [];
   for (const entry of body?.entry ?? []) {
     const ownId = String(entry.id ?? "");
-    for (const ev of entry.messaging ?? []) {
+    // Real DMs arrive in entry.messaging[]; some newer deliveries (and the dashboard "Test" button)
+    // use entry.changes[] with field "messages". Accept both.
+    const events = [
+      ...(entry.messaging ?? []),
+      ...(entry.changes ?? []).filter((c: any) => c?.field === "messages" && c.value).map((c: any) => c.value),
+    ];
+    for (const ev of events) {
+      // Meta's dashboard sample payload: ignore so it never creates a fake chat.
+      if (ev?.message?.text === "random_text" && String(ev?.sender?.id) === "12334") continue;
       const msg = ev.message;
       if (!msg || msg.is_deleted || msg.is_unsupported) continue;
       const isEcho = Boolean(msg.is_echo) || String(ev.sender?.id) === ownId;
