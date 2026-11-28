@@ -58,10 +58,6 @@ export async function unifiedContext(force = false): Promise<UnifiedContext> {
   const ctx: UnifiedContext = { pageId: savedMap.get("ig_page_id") ?? null, pageToken: null, igId: savedMap.get("ig_account_id") ?? null, igUsername: null };
   // Save API calls (Meta rate limits): with a known Instagram ID and no Page configured,
   // only look for Pages when explicitly asked (diagnostics screen).
-  if (!force && ctx.igId && !ctx.pageId) {
-    ctxCache = { value: ctx, at: Date.now() };
-    return ctx;
-  }
 
   try {
     const r = await metaFetch(`${fbBase()}/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=50`, t);
@@ -86,6 +82,9 @@ export async function unifiedContext(force = false): Promise<UnifiedContext> {
     } catch (e) {
       console.warn("[instagram] page token lookup failed:", (e as Error).message);
     }
+  }
+  if (ctx.pageId && !savedMap.get("ig_page_id")) {
+    await db().from("settings").upsert({ key: "ig_page_id", value: ctx.pageId, updated_at: new Date().toISOString() });
   }
   ctxCache = { value: ctx, at: Date.now() };
   return ctx;
@@ -251,6 +250,37 @@ export async function igSubscribeWebhooks(): Promise<DiagStep[]> {
   return steps;
 }
 
+/** Webhook attachments → images for the AI + short notes ("клиент переслал публикацию …"). */
+export function webhookAttachments(list: any[]): { images: string[]; notes: string[] } {
+  const images: string[] = [];
+  const notes: string[] = [];
+  for (const a of list) {
+    const url = a?.payload?.url as string | undefined;
+    const title = a?.payload?.title as string | undefined;
+    switch (a?.type) {
+      case "image":
+        if (url) images.push(url);
+        break;
+      case "ig_post": case "share": case "ig_reel": case "reel": case "template":
+        if (url) images.push(url);
+        notes.push(`[клиент переслал публикацию${title ? `: «${title.slice(0, 200)}»` : ""}]`);
+        break;
+      case "story_mention":
+        notes.push("[клиент отметил вас в истории]");
+        break;
+      case "audio":
+        notes.push("[голосовое сообщение]");
+        break;
+      case "video":
+        notes.push("[видео]");
+        break;
+      default:
+        notes.push("[вложение]");
+    }
+  }
+  return { images: images.slice(0, 3), notes: [...new Set(notes)] };
+}
+
 export interface IgInbound {
   kind: "message" | "echo";
   customerId: string;
@@ -279,11 +309,9 @@ export function parseInstagramWebhook(body: any): IgInbound[] {
       const msg = ev.message;
       if (!msg || msg.is_deleted || msg.is_unsupported) continue;
       const isEcho = Boolean(msg.is_echo) || String(ev.sender?.id) === ownId;
-      const images = (msg.attachments ?? [])
-        .filter((a: any) => a.type === "image" && a.payload?.url)
-        .map((a: any) => a.payload.url as string);
-      const other = (msg.attachments ?? []).filter((a: any) => a.type !== "image").map((a: any) => `[${a.type}]`);
-      const text = [msg.text ?? "", ...other].join(" ").trim();
+      const { images, notes } = webhookAttachments(msg.attachments ?? []);
+      if (msg.reply_to?.story) notes.push("[ответ на вашу историю]");
+      const text = [msg.text ?? "", ...notes].join(" ").trim();
       out.push({
         kind: isEcho ? "echo" : "message",
         customerId: String(isEcho ? ev.recipient?.id : ev.sender?.id),

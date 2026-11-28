@@ -159,3 +159,13 @@ describe("Instagram polling helpers", () => {
     expect(cleanReply("Есть **Теплый бокс** 🎁\n## Цена\n1699")).toBe("Есть Теплый бокс 🎁\nЦена\n1699");
   });
 });
+
+describe("Instagram webhook attachments", () => {
+  it("describes shared posts and keeps their image", async () => {
+    const { webhookAttachments } = await import("@/lib/channels/instagram");
+    const r = webhookAttachments([{ type: "ig_post", payload: { url: "https://cdn/p.jpg", title: "Тёплый бокс" } }]);
+    expect(r.images).toEqual(["https://cdn/p.jpg"]);
+    expect(r.notes).toEqual(["[клиент переслал публикацию: «Тёплый бокс»]"]);
+    expect(webhookAttachments([{ type: "audio", payload: { url: "x" } }]).notes).toEqual(["[голосовое сообщение]"]);
+  });
+});

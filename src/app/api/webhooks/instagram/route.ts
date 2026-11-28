@@ -31,6 +31,12 @@ export async function POST(req: Request) {
   // entry.id is the shop's own Instagram account ID; remember it so replies can be sent through it.
   const ownId = String(body?.entry?.[0]?.id ?? "");
   if (/^\d{5,}$/.test(ownId)) after(() => rememberAccountId(ownId).catch(() => {}));
+  // Real DMs via webhook → the inbox poller can switch to a slow safety-net pace.
+  if (events.some((e) => e.kind === "message")) {
+    after(async () => {
+      await db().from("settings").upsert({ key: "ig_last_dm_webhook", value: new Date().toISOString(), updated_at: new Date().toISOString() });
+    });
+  }
   // Answer Meta immediately; do the work after the response is sent.
   after(async () => {
     await Promise.all(events.map(async (ev) => {

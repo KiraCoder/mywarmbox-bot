@@ -19,14 +19,17 @@ const BACKOFF_STEPS_MIN = [15, 30, 60];
 export async function POST(req: Request) {
   if (!cronAuthorized(req)) return new Response("Unauthorized", { status: 401 });
   const { data } = await db().from("settings").select("key,value")
-    .in("key", ["ig_polling", "ig_poll_since", "ig_poll_seen", "ig_poll_backoff_until", "ig_poll_backoff_level", "ig_last_poll", "ig_api_usage"]);
+    .in("key", ["ig_polling", "ig_poll_since", "ig_poll_seen", "ig_poll_backoff_until", "ig_poll_backoff_level", "ig_last_poll", "ig_api_usage", "ig_last_dm_webhook"]);
   const map = new Map((data ?? []).map((r) => [r.key as string, r.value]));
   if (map.get("ig_polling") !== true) return Response.json({ skipped: "polling off" });
   const backoff = map.get("ig_poll_backoff_until") as string | undefined;
   if (backoff && Date.parse(backoff) > Date.now()) return Response.json({ skipped: "rate limit backoff", until: backoff });
 
   // Adaptive pace: fast while someone is chatting, slower when quiet or when Meta's usage meter is high.
-  const gap = await minGapSeconds(
+  const lastDmWebhook = map.get("ig_last_dm_webhook") as string | undefined;
+  const webhooksAlive = Boolean(lastDmWebhook && Date.now() - Date.parse(lastDmWebhook) < 6 * 3600_000);
+  // Webhooks deliver DMs instantly → polling is only a safety net every 5 minutes.
+  const gap = webhooksAlive ? 300 : await minGapSeconds(
     map.get("ig_api_usage") as { pct: number; at: string } | undefined,
   );
   const lastPoll = map.get("ig_last_poll") as { at: string } | undefined;

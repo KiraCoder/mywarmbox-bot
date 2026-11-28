@@ -57,7 +57,17 @@ async function firstTime(id: string): Promise<boolean> {
 async function upsertConversation(inb: Inbound): Promise<Conversation> {
   const existing = await db().from("conversations").select("*")
     .eq("channel", inb.channel).eq("external_id", inb.externalId).maybeSingle();
-  if (existing.data) return existing.data as Conversation;
+  if (existing.data) {
+    const conv = existing.data as Conversation;
+    if (inb.channel === "instagram" && !conv.username) {
+      const username = inb.username ?? (await igProfile(inb.externalId)).username;
+      if (username) {
+        await db().from("conversations").update({ username }).eq("id", conv.id);
+        conv.username = username;
+      }
+    }
+    return conv;
+  }
 
   let username: string | undefined = inb.username, name = inb.displayName;
   if (inb.channel === "instagram" && !username) {
@@ -174,8 +184,9 @@ async function replyOnce(convId: string, settings: Settings, langHint: string | 
   await db().from("messages").update({ handled: true }).in("id", pending.map((m) => m.id));
   await db().from("conversations").update({ history: result.history }).eq("id", conv.id);
 
-  const ids = await send.text(cleanReply(result.reply));
-  await recordSent(conv.id, result.reply, ids);
+  const replyText = cleanReply(result.reply);
+  const ids = await send.text(replyText);
+  await recordSent(conv.id, replyText, ids);
 }
 
 async function recordSent(convId: string, text: string | null, ids: string[]) {
