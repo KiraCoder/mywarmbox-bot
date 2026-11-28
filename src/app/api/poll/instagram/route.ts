@@ -91,7 +91,8 @@ async function minGapSeconds(usage: { pct: number; at: string } | undefined): Pr
   const fresh = usage && Date.now() - Date.parse(usage.at) < 15 * 60_000;
   const pct = fresh ? usage.pct : 0;
   if (pct > 85) return 300;
-  if (pct > 60) return 120;
+  if (pct > 70) return 120;
+  if (pct > 50) return 60;
   const { data } = await db().from("conversations").select("last_customer_message_at")
     .eq("channel", "instagram").order("last_customer_message_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
   const last = data?.last_customer_message_at ? Date.parse(data.last_customer_message_at) : 0;

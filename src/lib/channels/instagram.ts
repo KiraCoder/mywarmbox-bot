@@ -312,6 +312,17 @@ export interface PolledMessage {
   createdAt: string;
 }
 
+// Message fields for polling. The extended set also asks for shared posts/stories (customers often
+// forward a post or tap an ad: "[post] + Сколько стоит?"). If Meta rejects it, fall back to basic.
+const MSG_FIELDS_FULL = "id,created_time,from,to,message,attachments,shares{link,name,description},story";
+const MSG_FIELDS_BASIC = "id,created_time,from,to,message,attachments";
+let msgFields = MSG_FIELDS_FULL;
+
+/**
+ * ONE Meta call per poll: the 10 latest conversations together with their newest messages
+ * (nested field expansion), instead of one call per conversation. Meta's app limit counts requests,
+ * so this keeps busy periods cheap.
+ */
 export async function igPollConversations(
   sinceIso: string,
   seen: Record<string, string>,
@@ -323,45 +334,70 @@ export async function igPollConversations(
   const igId = isIgLogin ? "me" : ctx?.igId;
   if (!igId) throw new Error("Instagram account ID is unknown (save it on the diagnostics screen)");
 
-  // 1 call: the 20 most recently updated conversations.
-  const list = await metaFetch(`${base}/${igId}/conversations?platform=instagram&fields=id,updated_time&limit=20`, t);
+  const url = (fields: string) =>
+    `${base}/${igId}/conversations?platform=instagram&limit=10&fields=id,updated_time,messages.limit(6){${fields}}`;
+  let list: any;
+  try {
+    list = await metaFetch(url(msgFields), t);
+  } catch (e) {
+    if (msgFields !== MSG_FIELDS_BASIC && e instanceof MetaApiError && e.code === 100) {
+      msgFields = MSG_FIELDS_BASIC; // this API version doesn't know shares/story
+      list = await metaFetch(url(msgFields), t);
+    } else throw e;
+  }
+
   const since = Date.parse(sinceIso);
   const out: PolledMessage[] = [];
   const nextSeen: Record<string, string> = { ...seen };
 
   for (const conv of list.data ?? []) {
     const updatedIso = String(conv.updated_time ?? "");
-    const updated = Date.parse(updatedIso);
     const lastSeen = seen[conv.id] ? Date.parse(seen[conv.id]) : since;
-    if (!(updated > lastSeen)) continue;           // nothing new in this chat → no extra call
+    if (!(Date.parse(updatedIso) > lastSeen)) continue;
     nextSeen[conv.id] = updatedIso;
-    const r = await metaFetch(`${base}/${conv.id}?fields=messages.limit(10){id,created_time,from,to,message,attachments}`, t);
-    for (const m of r.messages?.data ?? []) {
+    for (const m of conv.messages?.data ?? []) {
       const created = Date.parse(m.created_time ?? "");
       if (!(created > lastSeen)) continue;
       const fromId = String(m.from?.id ?? "");
       const fromShop = fromId === String(igId) || Boolean(ctx?.igUsername && m.from?.username === ctx.igUsername);
       const other = fromShop ? m.to?.data?.[0] : m.from;
-      const images = (m.attachments?.data ?? [])
-        .map((a: any) => a.image_data?.url ?? a.image_data?.preview_url)
-        .filter(Boolean) as string[];
+      const { images, note } = describeAttachments(m);
+      const text = [String(m.message ?? "").trim(), note].filter(Boolean).join(" ");
       out.push({
         kind: fromShop ? "echo" : "message",
         customerId: String(other?.id ?? ""),
         username: other?.username,
         mid: String(m.id),
-        text: String(m.message ?? "").trim() || (images.length ? "" : "[вложение]"),
+        text: text || (images.length ? "" : "[вложение]"),
         images,
         createdAt: m.created_time,
       });
     }
   }
-  // Keep the map small: only chats from the latest list.
   const keep = new Set((list.data ?? []).map((c: any) => c.id));
   for (const k of Object.keys(nextSeen)) if (!keep.has(k)) delete nextSeen[k];
 
   out.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   return { messages: out.filter((m) => m.customerId), seen: nextSeen };
+}
+
+/** Turn attachments / shared posts / story replies into images for the AI and a short text note. */
+export function describeAttachments(m: any): { images: string[]; note: string } {
+  const images: string[] = [];
+  const notes: string[] = [];
+  for (const a of m.attachments?.data ?? []) {
+    const img = a.image_data?.url ?? a.image_data?.preview_url ?? a.video_data?.preview_url;
+    if (img) images.push(img);
+    const title = a.generic_template?.title ?? a.name;
+    if (a.generic_template || a.share || (!img && title)) notes.push(`[клиент переслал публикацию${title ? `: «${String(title).slice(0, 200)}»` : ""}]`);
+    else if (!img) notes.push("[вложение]");
+  }
+  for (const sh of m.shares?.data ?? []) {
+    const label = sh.name || sh.description;
+    notes.push(`[клиент переслал публикацию${label ? `: «${String(label).slice(0, 200)}»` : ""}]`);
+  }
+  if (m.story) notes.push("[ответ на вашу историю]");
+  return { images: images.slice(0, 3), note: [...new Set(notes)].join(" ") };
 }
 
 /** Meta rate-limit errors: (#4) app limit, (#17) user limit, (#32) page limit, (#613) calls limit, (#80002) IG limit. */

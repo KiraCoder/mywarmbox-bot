@@ -144,3 +144,18 @@ describe("Meta usage headers", () => {
     expect(parseUsagePct((n) => (n === "x-app-usage" ? "not json" : null))).toBeNull();
   });
 });
+
+describe("Instagram polling helpers", () => {
+  it("describes forwarded posts and story replies", async () => {
+    const { describeAttachments } = await import("@/lib/channels/instagram");
+    expect(describeAttachments({ shares: { data: [{ link: "https://instagram.com/p/x", name: "Тёплый бокс 1699с" }] } }).note)
+      .toBe("[клиент переслал публикацию: «Тёплый бокс 1699с»]");
+    const r = describeAttachments({ attachments: { data: [{ image_data: { url: "https://cdn/x.jpg" } }] }, story: { id: 1 } });
+    expect(r.images).toEqual(["https://cdn/x.jpg"]);
+    expect(r.note).toBe("[ответ на вашу историю]");
+  });
+  it("strips markdown from replies", async () => {
+    const { cleanReply } = await import("@/lib/bot/pipeline");
+    expect(cleanReply("Есть **Теплый бокс** 🎁\n## Цена\n1699")).toBe("Есть Теплый бокс 🎁\nЦена\n1699");
+  });
+});

@@ -22,6 +22,30 @@ export interface Inbound {
   username?: string;      // Instagram @handle when already known (polling)
 }
 
+/** Fetch an image (customer photo / forwarded post) as base64; null if it can't be read. */
+async function downloadImage(url: string): Promise<{ data: string; mime: string } | null> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    const mime = (res.headers.get("content-type") ?? "").split(";")[0];
+    if (!["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mime)) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 4_500_000) return null;
+    return { data: buf.toString("base64"), mime };
+  } catch {
+    return null;
+  }
+}
+
+/** Messengers show markdown literally: drop **bold**, __underline__ and # headings. */
+export function cleanReply(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .trim();
+}
+
 /** Remember an event id; returns false if we've already seen it (Meta retries webhooks). */
 async function firstTime(id: string): Promise<boolean> {
   const { error } = await db().from("processed_events").insert({ id });
@@ -120,7 +144,11 @@ async function replyOnce(convId: string, settings: Settings, langHint: string | 
   const input: CustomerInput = { texts: pending.map((m) => m.text ?? ""), images: [] };
   for (const m of pending) {
     for (const md of m.media ?? []) {
-      if (md.url) input.images.push({ type: "url", url: md.url });
+      if (md.url) {
+        // Download ourselves: if Claude can't open an Instagram CDN link the whole reply would fail.
+        const f = await downloadImage(md.url);
+        if (f) input.images.push({ type: "base64", data: f.data, mime: f.mime });
+      }
       else if (md.wa_media_id) {
         const f = await waDownloadMedia(md.wa_media_id);
         if (f) input.images.push({ type: "base64", data: f.data, mime: f.mime });
@@ -146,7 +174,7 @@ async function replyOnce(convId: string, settings: Settings, langHint: string | 
   await db().from("messages").update({ handled: true }).in("id", pending.map((m) => m.id));
   await db().from("conversations").update({ history: result.history }).eq("id", conv.id);
 
-  const ids = await send.text(result.reply);
+  const ids = await send.text(cleanReply(result.reply));
   await recordSent(conv.id, result.reply, ids);
 }
 
